@@ -4,7 +4,6 @@ import { runWorkflowsForEvent } from '../workflows.js';
 
 const router = Router();
 
-// Simple in-memory rate limiter (10 submissions per IP per 15 minutes)
 const rateMap = new Map<string, { count: number; resetAt: number }>();
 
 function checkRateLimit(ip: string): boolean {
@@ -19,7 +18,7 @@ function checkRateLimit(ip: string): boolean {
   return true;
 }
 
-router.post('/lead', (req, res) => {
+router.post('/lead', async (req, res) => {
   const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'unknown').split(',')[0].trim();
   if (!checkRateLimit(ip)) {
     res.status(429).json({ error: 'Too many submissions. Please wait a few minutes and try again.' });
@@ -27,7 +26,6 @@ router.post('/lead', (req, res) => {
   }
 
   const b = req.body || {};
-  // Honeypot anti-spam trap: hidden field must remain empty
   if (b.company_website_hp && String(b.company_website_hp).trim() !== '') {
     res.status(400).json({ error: 'Spam check failed' });
     return;
@@ -42,9 +40,10 @@ router.post('/lead', (req, res) => {
   const phone = normalizePhone(b.phone);
   const whatsapp = normalizePhone(b.whatsapp) ?? phone;
   if (whatsapp) {
-    const dup = db.prepare('SELECT id FROM clients WHERE whatsapp = ? AND archived = 0').get(whatsapp) as any;
+    const dup = await db.get<any>('SELECT id FROM clients WHERE whatsapp = ? AND archived = 0', whatsapp);
     if (dup) {
-      db.prepare('INSERT INTO activities (client_id, type, text) VALUES (?, ?, ?)').run(
+      await db.run(
+        'INSERT INTO activities (client_id, type, text) VALUES (?, ?, ?)',
         dup.id,
         'Note',
         `Repeat inquiry via Public Website Form: ${b.service_required || ''} ${b.notes || ''}`.trim()
@@ -54,36 +53,34 @@ router.post('/lead', (req, res) => {
     }
   }
 
-  const result = db
-    .prepare(
-      `INSERT INTO clients (name, business_name, phone, whatsapp, email, city, source, service_required, status_id, notes)
-       VALUES (?, ?, ?, ?, ?, ?, 'Website', ?, 1, ?)`
-    )
-    .run(
-      name,
-      b.business_name || null,
-      phone,
-      whatsapp,
-      b.email || null,
-      b.city || null,
-      b.service_required || null,
-      b.notes || null
-    );
+  const result = await db.run(
+    `INSERT INTO clients (name, business_name, phone, whatsapp, email, city, source, service_required, status_id, notes)
+     VALUES (?, ?, ?, ?, ?, ?, 'Website', ?, 1, ?)`,
+    name,
+    b.business_name || null,
+    phone,
+    whatsapp,
+    b.email || null,
+    b.city || null,
+    b.service_required || null,
+    b.notes || null
+  );
 
-  const clientId = Number(result.lastInsertRowid);
-  db.prepare('INSERT INTO activities (client_id, type, text) VALUES (?, ?, ?)').run(
+  const clientId = result.lastInsertRowid;
+  await db.run(
+    'INSERT INTO activities (client_id, type, text) VALUES (?, ?, ?)',
     clientId,
     'New Client Added',
     `Submitted via Public Website Lead Form (${b.service_required || 'General inquiry'})`
   );
 
-  runWorkflowsForEvent('lead_created', { clientId, userId: null });
+  await runWorkflowsForEvent('lead_created', { clientId, userId: null });
 
   res.status(201).json({ ok: true, id: clientId, message: 'Thank you! Your inquiry has been received.' });
 });
 
-export function getStandaloneLeadFormHtml(): string {
-  const row = db.prepare("SELECT value FROM settings WHERE key = 'company_name'").get() as { value?: string } | undefined;
+export async function getStandaloneLeadFormHtml(): Promise<string> {
+  const row = await db.get<{ value?: string }>("SELECT value FROM settings WHERE key = 'company_name'");
   const company = (row?.value || 'ClientKhata Agency').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   return `<!doctype html>
 <html lang="en">

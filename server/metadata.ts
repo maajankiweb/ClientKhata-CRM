@@ -61,12 +61,11 @@ export function loadBaseMetadata(): Record<string, EntitySchema> {
   return parsed.entities || {};
 }
 
-export function getMergedEntityMetadata(): Record<string, EntitySchema> {
+export async function getMergedEntityMetadata(): Promise<Record<string, EntitySchema>> {
   const base = loadBaseMetadata();
-  const rows = db.prepare('SELECT entity, overrides FROM entity_metadata_overrides').all() as {
-    entity: string;
-    overrides: string;
-  }[];
+  const rows = await db.all<{ entity: string; overrides: string }>(
+    'SELECT entity, overrides FROM entity_metadata_overrides'
+  );
   const overrideMap = new Map<string, MetadataOverrides>();
   for (const r of rows) {
     try {
@@ -125,10 +124,11 @@ export function getMergedEntityMetadata(): Record<string, EntitySchema> {
   return merged;
 }
 
-export function getEntityOverrides(entity: string): MetadataOverrides {
-  const row = db
-    .prepare('SELECT overrides FROM entity_metadata_overrides WHERE entity = ?')
-    .get(entity) as { overrides?: string } | undefined;
+export async function getEntityOverrides(entity: string): Promise<MetadataOverrides> {
+  const row = await db.get<{ overrides?: string }>(
+    'SELECT overrides FROM entity_metadata_overrides WHERE entity = ?',
+    entity
+  );
   if (!row?.overrides) return {};
   try {
     return JSON.parse(row.overrides);
@@ -137,20 +137,22 @@ export function getEntityOverrides(entity: string): MetadataOverrides {
   }
 }
 
-export function saveEntityOverrides(entity: string, overrides: MetadataOverrides) {
-  db.prepare(
+export async function saveEntityOverrides(entity: string, overrides: MetadataOverrides) {
+  await db.run(
     `INSERT INTO entity_metadata_overrides (entity, overrides, updated_at)
      VALUES (?, ?, datetime('now'))
-     ON CONFLICT(entity) DO UPDATE SET overrides = excluded.overrides, updated_at = datetime('now')`
-  ).run(entity, JSON.stringify(overrides));
+     ON CONFLICT(entity) DO UPDATE SET overrides = excluded.overrides, updated_at = datetime('now')`,
+    entity,
+    JSON.stringify(overrides)
+  );
 }
 
-export function validateRecordAgainstMetadata(
+export async function validateRecordAgainstMetadata(
   entity: string,
   payload: Record<string, any>,
   isPartial = false
-): string | null {
-  const all = getMergedEntityMetadata();
+): Promise<string | null> {
+  const all = await getMergedEntityMetadata();
   const schema = all[entity];
   if (!schema) return null;
 

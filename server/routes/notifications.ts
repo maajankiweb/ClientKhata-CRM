@@ -5,34 +5,30 @@ import { evaluateTimeWorkflows } from '../workflows.js';
 
 const router = Router();
 
-router.get('/', requireAuth, (_req, res) => {
+router.get('/', requireAuth, async (_req, res) => {
   try {
-    evaluateTimeWorkflows();
+    await evaluateTimeWorkflows();
   } catch {
     // non-fatal
   }
 
-  const overdueFu = db
-    .prepare("SELECT id, client_name, due_date, next_action, bucket FROM v_followups WHERE bucket IN ('overdue', 'today') ORDER BY due_date ASC")
-    .all() as any[];
-
-  const duePayments = db
-    .prepare(
+  const [overdueFu, duePayments, wfNotifs] = await Promise.all([
+    db.all<any>(
+      "SELECT id, client_name, due_date, next_action, bucket FROM v_followups WHERE bucket IN ('overdue', 'today') ORDER BY due_date ASC"
+    ),
+    db.all<any>(
       `SELECT pf.project_id, pf.code, pf.name, pf.due, pf.payment_status, c.name AS client_name
        FROM v_project_finance pf JOIN clients c ON c.id = pf.client_id
        WHERE pf.due > 0 AND pf.status <> 'Cancelled' ORDER BY pf.due DESC`
-    )
-    .all() as any[];
-
-  const wfNotifs = db
-    .prepare(
+    ),
+    db.all<any>(
       `SELECT wn.*, c.name AS client_name
        FROM workflow_notifications wn
        LEFT JOIN clients c ON c.id = wn.client_id
        WHERE wn.is_read = 0
        ORDER BY wn.id DESC LIMIT 30`
-    )
-    .all() as any[];
+    ),
+  ]);
 
   const notifications = [
     ...wfNotifs.map((w) => ({
@@ -62,8 +58,8 @@ router.get('/', requireAuth, (_req, res) => {
   res.json({ notifications, unreadCount: notifications.length });
 });
 
-router.post('/mark-read/:id', requireAuth, (req, res) => {
-  db.prepare('UPDATE workflow_notifications SET is_read = 1 WHERE id = ?').run(String(req.params.id));
+router.post('/mark-read/:id', requireAuth, async (req, res) => {
+  await db.run('UPDATE workflow_notifications SET is_read = 1 WHERE id = ?', String(req.params.id));
   res.json({ ok: true });
 });
 

@@ -46,6 +46,7 @@
     "hooks:install": "git config core.hooksPath .githooks"
   },
   "dependencies": {
+    "@libsql/client": "^0.18.0",
     "@types/better-sqlite3": "^9.6.0",
     "better-sqlite3": "^13.2.0",
     "cors": "^2.8.5",

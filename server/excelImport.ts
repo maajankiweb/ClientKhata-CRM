@@ -20,7 +20,7 @@ export function parseRupees(val: unknown): number {
   return Number.isFinite(n) ? Math.max(0, Math.round(n)) : 0;
 }
 
-export function importExcelBuffer(buffer: Buffer): ImportSummary {
+export async function importExcelBuffer(buffer: Buffer): Promise<ImportSummary> {
   const wb = XLSX.read(buffer, { type: 'buffer' });
   const sheetName = wb.SheetNames[0];
   if (!sheetName) {
@@ -34,33 +34,24 @@ export function importExcelBuffer(buffer: Buffer): ImportSummary {
   let failed = 0;
   const errors: string[] = [];
 
-  const findClientStmt = db.prepare(
-    `SELECT id FROM clients
+  const findClientSql = `SELECT id FROM clients
      WHERE archived = 0
        AND LOWER(TRIM(name)) = LOWER(TRIM(?))
        AND LOWER(COALESCE(TRIM(city), '')) = LOWER(COALESCE(TRIM(?), ''))
-     LIMIT 1`
-  );
-  const findProjectStmt = db.prepare(
-    `SELECT id FROM projects
+     LIMIT 1`;
+  const findProjectSql = `SELECT id FROM projects
      WHERE client_id = ?
        AND LOWER(TRIM(name)) = LOWER(TRIM(?))
-     LIMIT 1`
-  );
-  const insertClientStmt = db.prepare(
-    `INSERT INTO clients (name, business_name, phone, whatsapp, city, source, service_required, status_id, notes)
-     VALUES (?, ?, ?, ?, ?, 'Other', 'Website', 7, 'Imported from Excel')`
-  );
-  const insertProjectStmt = db.prepare(
-    `INSERT INTO projects (client_id, name, status, budget)
-     VALUES (?, ?, 'In Progress', ?)`
-  );
-  const insertPaymentStmt = db.prepare(
-    `INSERT INTO payments (project_id, amount, paid_on, kind, note)
-     VALUES (?, ?, NULL, 'payment', 'Imported from Excel')`
-  );
+     LIMIT 1`;
+  const insertClientSql = `INSERT INTO clients (name, business_name, phone, whatsapp, city, source, service_required, status_id, notes)
+     VALUES (?, ?, ?, ?, ?, 'Other', 'Website', 7, 'Imported from Excel')`;
+  const insertProjectSql = `INSERT INTO projects (client_id, name, status, budget)
+     VALUES (?, ?, 'In Progress', ?)`;
+  const insertPaymentSql = `INSERT INTO payments (project_id, amount, paid_on, kind, note)
+     VALUES (?, ?, NULL, 'payment', 'Imported from Excel')`;
 
-  rows.forEach((row, index) => {
+  for (let index = 0; index < rows.length; index++) {
+    const row = rows[index];
     try {
       const norm: Record<string, unknown> = {};
       for (const [k, v] of Object.entries(row)) {
@@ -72,7 +63,7 @@ export function importExcelBuffer(buffer: Buffer): ImportSummary {
 
       if (!clientName && !projectName) {
         skipped++;
-        return;
+        continue;
       }
 
       const effectiveClientName = clientName || projectName;
@@ -88,47 +79,41 @@ export function importExcelBuffer(buffer: Buffer): ImportSummary {
       const received = parseRupees(
         norm['amount received'] ?? norm['payment received'] ?? norm['payment received date'] ?? 0
       );
-      // Payment Due column is validated ("No" -> 0), while v_project_finance computes due = MAX(0, budget - received)
       void parseRupees(norm['payment due'] ?? 0);
 
-      const runRow = db.transaction(() => {
-        const existingClient = findClientStmt.get(effectiveClientName, city ?? '') as { id: number } | undefined;
+      const outcome = await db.transaction(async (tx) => {
+        const existingClient = await tx.get<{ id: number }>(findClientSql, effectiveClientName, city ?? '');
 
         if (existingClient) {
-          if (!projectName) {
-            return 'skipped' as const;
-          }
-          const existingProject = findProjectStmt.get(existingClient.id, projectName) as { id: number } | undefined;
-          if (existingProject) {
-            return 'skipped' as const;
-          }
-          const pRes = insertProjectStmt.run(existingClient.id, projectName, budget);
+          if (!projectName) return 'skipped' as const;
+          const existingProject = await tx.get<{ id: number }>(findProjectSql, existingClient.id, projectName);
+          if (existingProject) return 'skipped' as const;
+          const pRes = await tx.run(insertProjectSql, existingClient.id, projectName, budget);
           if (received > 0) {
-            insertPaymentStmt.run(Number(pRes.lastInsertRowid), received);
+            await tx.run(insertPaymentSql, pRes.lastInsertRowid, received);
           }
           return 'imported' as const;
         }
 
-        const cRes = insertClientStmt.run(effectiveClientName, businessName, phone, whatsapp, city);
-        const clientId = Number(cRes.lastInsertRowid);
+        const cRes = await tx.run(insertClientSql, effectiveClientName, businessName, phone, whatsapp, city);
+        const clientId = cRes.lastInsertRowid;
 
         if (projectName) {
-          const pRes = insertProjectStmt.run(clientId, projectName, budget);
+          const pRes = await tx.run(insertProjectSql, clientId, projectName, budget);
           if (received > 0) {
-            insertPaymentStmt.run(Number(pRes.lastInsertRowid), received);
+            await tx.run(insertPaymentSql, pRes.lastInsertRowid, received);
           }
         }
         return 'imported' as const;
       });
 
-      const outcome = runRow();
       if (outcome === 'skipped') skipped++;
       else imported++;
     } catch (err: any) {
       failed++;
       errors.push(`Row ${index + 2}: ${err?.message || 'Unknown error'}`);
     }
-  });
+  }
 
   return { imported, skipped, failed, totalRows: rows.length, errors };
 }

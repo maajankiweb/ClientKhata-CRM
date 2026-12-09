@@ -4,7 +4,7 @@ import { requireAuth } from '../auth.js';
 
 const router = Router();
 
-router.get('/', requireAuth, (req, res) => {
+router.get('/', requireAuth, async (req, res) => {
   const { start = '', end = '' } = req.query as Record<string, string>;
 
   const fuWhere = ['c.archived = 0'];
@@ -13,67 +13,56 @@ router.get('/', requireAuth, (req, res) => {
     fuWhere.push('f.due_date BETWEEN ? AND ?');
     fuParams.push(start, end);
   }
-  const followups = db
-    .prepare(
-      `SELECT f.id, f.client_id, f.due_date, f.due_time, f.priority, f.status, f.next_action, f.note,
-              c.name AS client_name, c.business_name, c.whatsapp, c.phone
-       FROM followups f
-       JOIN clients c ON c.id = f.client_id
-       WHERE ${fuWhere.join(' AND ')}
-       ORDER BY f.due_date ASC`
-    )
-    .all(...fuParams) as any[];
-
   const mtWhere = ['1=1'];
   const mtParams: any[] = [];
   if (start && end) {
     mtWhere.push('m.meeting_date BETWEEN ? AND ?');
     mtParams.push(start, end);
   }
-  const meetings = db
-    .prepare(
-      `SELECT m.*, c.name AS client_name
-       FROM meetings m
-       LEFT JOIN clients c ON c.id = m.client_id
-       WHERE ${mtWhere.join(' AND ')}
-       ORDER BY m.meeting_date ASC`
-    )
-    .all(...mtParams) as any[];
-
   const prWhere = ["p.deadline IS NOT NULL AND p.deadline <> ''"];
   const prParams: any[] = [];
   if (start && end) {
     prWhere.push('p.deadline BETWEEN ? AND ?');
     prParams.push(start, end);
   }
-  const projects = db
-    .prepare(
-      `SELECT p.id, p.code, p.name, p.client_id, p.status, p.progress, p.deadline, p.budget,
-              c.name AS client_name, c.business_name
-       FROM projects p
-       JOIN clients c ON c.id = p.client_id
-       WHERE ${prWhere.join(' AND ')}
-       ORDER BY p.deadline ASC`
-    )
-    .all(...prParams) as any[];
-
   const tkWhere = ["t.due_date IS NOT NULL AND t.due_date <> ''"];
   const tkParams: any[] = [];
   if (start && end) {
     tkWhere.push('t.due_date BETWEEN ? AND ?');
     tkParams.push(start, end);
   }
-  const tasks = db
-    .prepare(
+
+  const [followups, meetings, projects, tasks] = await Promise.all([
+    db.all<any>(
+      `SELECT f.id, f.client_id, f.due_date, f.due_time, f.priority, f.status, f.next_action, f.note,
+              c.name AS client_name, c.business_name, c.whatsapp, c.phone
+       FROM followups f JOIN clients c ON c.id = f.client_id
+       WHERE ${fuWhere.join(' AND ')} ORDER BY f.due_date ASC`,
+      ...fuParams
+    ),
+    db.all<any>(
+      `SELECT m.*, c.name AS client_name
+       FROM meetings m LEFT JOIN clients c ON c.id = m.client_id
+       WHERE ${mtWhere.join(' AND ')} ORDER BY m.meeting_date ASC`,
+      ...mtParams
+    ),
+    db.all<any>(
+      `SELECT p.id, p.code, p.name, p.client_id, p.status, p.progress, p.deadline, p.budget,
+              c.name AS client_name, c.business_name
+       FROM projects p JOIN clients c ON c.id = p.client_id
+       WHERE ${prWhere.join(' AND ')} ORDER BY p.deadline ASC`,
+      ...prParams
+    ),
+    db.all<any>(
       `SELECT t.*, c.name AS client_name, p.name AS project_name, u.name AS assigned_name
        FROM tasks t
        LEFT JOIN clients c ON c.id = t.client_id
        LEFT JOIN projects p ON p.id = t.project_id
        LEFT JOIN users u ON u.id = t.assigned_to
-       WHERE ${tkWhere.join(' AND ')}
-       ORDER BY t.due_date ASC`
-    )
-    .all(...tkParams) as any[];
+       WHERE ${tkWhere.join(' AND ')} ORDER BY t.due_date ASC`,
+      ...tkParams
+    ),
+  ]);
 
   const events = [
     ...followups.map((f) => ({

@@ -4,20 +4,20 @@ import { createSession, requireAuth, requireRole, type AuthRequest } from '../au
 
 const router = Router();
 
-router.post('/login', (req, res) => {
+router.post('/login', async (req, res) => {
   const { email, password } = req.body || {};
   if (!email || !password) {
     res.status(400).json({ error: 'Email and password are required' });
     return;
   }
 
-  const user = db.prepare('SELECT * FROM users WHERE LOWER(email) = LOWER(?)').get(String(email).trim()) as any;
+  const user = await db.get<any>('SELECT * FROM users WHERE LOWER(email) = LOWER(?)', String(email).trim());
   if (!user || !user.active || !verifyPassword(String(password), user.password_hash)) {
     res.status(401).json({ error: 'Invalid email or password' });
     return;
   }
 
-  const token = createSession(user.id);
+  const token = await createSession(user.id);
   res.json({
     token,
     user: { id: user.id, name: user.name, email: user.email, role: user.role },
@@ -32,41 +32,44 @@ router.get('/me', requireAuth, (req: AuthRequest, res) => {
   res.json({ user: req.user });
 });
 
-router.get('/users', requireAuth, (_req, res) => {
-  const users = db
-    .prepare('SELECT id, name, email, role, active, created_at FROM users ORDER BY id ASC')
-    .all();
+router.get('/users', requireAuth, async (_req, res) => {
+  const users = await db.all('SELECT id, name, email, role, active, created_at FROM users ORDER BY id ASC');
   res.json({ users });
 });
 
-router.post('/users', requireAuth, requireRole('admin'), (req, res) => {
+router.post('/users', requireAuth, requireRole('admin'), async (req, res) => {
   const { name, email, password, role } = req.body || {};
   if (!name || !email || !password) {
     res.status(400).json({ error: 'Name, email, and password are required' });
     return;
   }
-  const existing = db.prepare('SELECT id FROM users WHERE LOWER(email) = LOWER(?)').get(email);
+  const existing = await db.get('SELECT id FROM users WHERE LOWER(email) = LOWER(?)', email);
   if (existing) {
     res.status(409).json({ error: 'A user with this email already exists' });
     return;
   }
 
-  const result = db
-    .prepare('INSERT INTO users (name, email, password_hash, role, active) VALUES (?, ?, ?, ?, 1)')
-    .run(name, email, hashPassword(password), role || 'member');
+  const result = await db.run(
+    'INSERT INTO users (name, email, password_hash, role, active) VALUES (?, ?, ?, ?, 1)',
+    name,
+    email,
+    hashPassword(password),
+    role || 'member'
+  );
 
-  res.status(201).json({ id: Number(result.lastInsertRowid) });
+  res.status(201).json({ id: result.lastInsertRowid });
 });
 
-router.patch('/users/:id', requireAuth, requireRole('admin'), (req, res) => {
+router.patch('/users/:id', requireAuth, requireRole('admin'), async (req, res) => {
   const id = String(req.params.id);
   const { name, role, active, password } = req.body || {};
-  const user = db.prepare('SELECT * FROM users WHERE id = ?').get(id) as any;
+  const user = await db.get<any>('SELECT * FROM users WHERE id = ?', id);
   if (!user) {
     res.status(404).json({ error: 'User not found' });
     return;
   }
-  db.prepare('UPDATE users SET name = ?, role = ?, active = ?, password_hash = ? WHERE id = ?').run(
+  await db.run(
+    'UPDATE users SET name = ?, role = ?, active = ?, password_hash = ? WHERE id = ?',
     name ?? user.name,
     role ?? user.role,
     active !== undefined ? (active ? 1 : 0) : user.active,

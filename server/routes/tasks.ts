@@ -5,7 +5,7 @@ import { validateRecordAgainstMetadata } from '../metadata.js';
 
 const router = Router();
 
-router.get('/', requireAuth, (req: AuthRequest, res) => {
+router.get('/', requireAuth, async (req: AuthRequest, res) => {
   const { status = '', priority = '', mine = '', overdue = '', client_id = '', project_id = '', search = '' } =
     req.query as Record<string, string>;
 
@@ -41,31 +41,30 @@ router.get('/', requireAuth, (req: AuthRequest, res) => {
     params.push(q, q, q, q, q);
   }
 
-  const tasks = db
-    .prepare(
-      `SELECT t.*, c.name AS client_name, c.code AS client_code,
-              p.name AS project_name, p.code AS project_code,
-              u.name AS assigned_name,
-              CASE WHEN t.status <> 'Done' AND t.due_date IS NOT NULL AND t.due_date < date('now') THEN 1 ELSE 0 END AS is_overdue
-       FROM tasks t
-       LEFT JOIN clients c ON c.id = t.client_id
-       LEFT JOIN projects p ON p.id = t.project_id
-       LEFT JOIN users u ON u.id = t.assigned_to
-       WHERE ${where.join(' AND ')}
-       ORDER BY
-         CASE WHEN t.status = 'Done' THEN 1 ELSE 0 END ASC,
-         CASE WHEN t.due_date IS NULL THEN 1 ELSE 0 END ASC,
-         t.due_date ASC,
-         t.id DESC`
-    )
-    .all(...params);
+  const tasks = await db.all(
+    `SELECT t.*, c.name AS client_name, c.code AS client_code,
+            p.name AS project_name, p.code AS project_code,
+            u.name AS assigned_name,
+            CASE WHEN t.status <> 'Done' AND t.due_date IS NOT NULL AND t.due_date < date('now') THEN 1 ELSE 0 END AS is_overdue
+     FROM tasks t
+     LEFT JOIN clients c ON c.id = t.client_id
+     LEFT JOIN projects p ON p.id = t.project_id
+     LEFT JOIN users u ON u.id = t.assigned_to
+     WHERE ${where.join(' AND ')}
+     ORDER BY
+       CASE WHEN t.status = 'Done' THEN 1 ELSE 0 END ASC,
+       CASE WHEN t.due_date IS NULL THEN 1 ELSE 0 END ASC,
+       t.due_date ASC,
+       t.id DESC`,
+    ...params
+  );
 
   res.json({ tasks });
 });
 
-router.post('/', requireAuth, requireRole('member'), (req: AuthRequest, res) => {
+router.post('/', requireAuth, requireRole('member'), async (req: AuthRequest, res) => {
   const b = { priority: 'Medium', status: 'Todo', ...(req.body || {}) };
-  const metaErr = validateRecordAgainstMetadata('tasks', b, false);
+  const metaErr = await validateRecordAgainstMetadata('tasks', b, false);
   if (metaErr) {
     res.status(400).json({ error: metaErr });
     return;
@@ -75,28 +74,26 @@ router.post('/', requireAuth, requireRole('member'), (req: AuthRequest, res) => 
   const completedAt = status === 'Done' ? new Date().toISOString() : null;
   const customDataJson = typeof b.custom_data === 'string' ? b.custom_data : JSON.stringify(b.custom_data || {});
 
-  const result = db
-    .prepare(
-      `INSERT INTO tasks (
-        title, description, due_date, priority, status, client_id, project_id, assigned_to, completed_at, custom_data
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    )
-    .run(
-      String(b.title).trim(),
-      b.description || null,
-      b.due_date || null,
-      b.priority || 'Medium',
-      status,
-      b.client_id ? Number(b.client_id) : null,
-      b.project_id ? Number(b.project_id) : null,
-      b.assigned_to ? Number(b.assigned_to) : req.user?.id || null,
-      completedAt,
-      customDataJson
-    );
+  const result = await db.run(
+    `INSERT INTO tasks (
+      title, description, due_date, priority, status, client_id, project_id, assigned_to, completed_at, custom_data
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    String(b.title).trim(),
+    b.description || null,
+    b.due_date || null,
+    b.priority || 'Medium',
+    status,
+    b.client_id ? Number(b.client_id) : null,
+    b.project_id ? Number(b.project_id) : null,
+    b.assigned_to ? Number(b.assigned_to) : req.user?.id || null,
+    completedAt,
+    customDataJson
+  );
 
-  const taskId = Number(result.lastInsertRowid);
+  const taskId = result.lastInsertRowid;
   if (b.client_id) {
-    db.prepare('INSERT INTO activities (client_id, project_id, type, text, created_by) VALUES (?, ?, ?, ?, ?)').run(
+    await db.run(
+      'INSERT INTO activities (client_id, project_id, type, text, created_by) VALUES (?, ?, ?, ?, ?)',
       Number(b.client_id),
       b.project_id ? Number(b.project_id) : null,
       'Note',
@@ -108,16 +105,16 @@ router.post('/', requireAuth, requireRole('member'), (req: AuthRequest, res) => 
   res.status(201).json({ id: taskId });
 });
 
-router.patch('/:id', requireAuth, requireRole('member'), (req: AuthRequest, res) => {
+router.patch('/:id', requireAuth, requireRole('member'), async (req: AuthRequest, res) => {
   const id = String(req.params.id);
-  const existing = db.prepare('SELECT * FROM tasks WHERE id = ?').get(id) as any;
+  const existing = await db.get<any>('SELECT * FROM tasks WHERE id = ?', id);
   if (!existing) {
     res.status(404).json({ error: 'Task not found' });
     return;
   }
 
   const b = req.body || {};
-  const metaErr = validateRecordAgainstMetadata('tasks', b, true);
+  const metaErr = await validateRecordAgainstMetadata('tasks', b, true);
   if (metaErr) {
     res.status(400).json({ error: metaErr });
     return;
@@ -137,12 +134,11 @@ router.patch('/:id', requireAuth, requireRole('member'), (req: AuthRequest, res)
         : JSON.stringify(b.custom_data || {})
       : existing.custom_data || '{}';
 
-  db.prepare(
+  await db.run(
     `UPDATE tasks SET
       title = ?, description = ?, due_date = ?, priority = ?, status = ?,
       client_id = ?, project_id = ?, assigned_to = ?, completed_at = ?, custom_data = ?
-     WHERE id = ?`
-  ).run(
+     WHERE id = ?`,
     b.title !== undefined ? String(b.title).trim() : existing.title,
     b.description !== undefined ? b.description || null : existing.description,
     b.due_date !== undefined ? b.due_date || null : existing.due_date,
@@ -159,8 +155,8 @@ router.patch('/:id', requireAuth, requireRole('member'), (req: AuthRequest, res)
   res.json({ ok: true });
 });
 
-router.delete('/:id', requireAuth, requireRole('member'), (req, res) => {
-  db.prepare('DELETE FROM tasks WHERE id = ?').run(String(req.params.id));
+router.delete('/:id', requireAuth, requireRole('member'), async (req, res) => {
+  await db.run('DELETE FROM tasks WHERE id = ?', String(req.params.id));
   res.json({ ok: true });
 });
 

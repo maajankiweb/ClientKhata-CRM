@@ -9,30 +9,29 @@ import { getMergedEntityMetadata } from '../metadata.js';
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
 const router = Router();
 
-router.post('/import', requireAuth, requireRole('member'), upload.single('file'), (req, res) => {
+router.post('/import', requireAuth, requireRole('member'), upload.single('file'), async (req, res) => {
   if (!req.file) {
     res.status(400).json({ error: 'Spreadsheet file (.xlsx, .xls, .csv) is required' });
     return;
   }
 
-  const summary = importExcelBuffer(req.file.buffer);
+  const summary = await importExcelBuffer(req.file.buffer);
   res.json(summary);
 });
 
-router.get('/export/:type', requireAuth, (req, res) => {
+router.get('/export/:type', requireAuth, async (req, res) => {
   const { type } = req.params;
   const format = req.query.format === 'csv' ? 'csv' : 'xlsx';
   let rows: any[] = [];
+  const metadata = await getMergedEntityMetadata();
 
   if (type === 'clients') {
-    const raw = db
-      .prepare(
-        `SELECT c.*, s.name AS status_name
-         FROM clients c JOIN statuses s ON s.id = c.status_id
-         WHERE c.archived = 0 ORDER BY c.id DESC`
-      )
-      .all() as any[];
-    const customFields = (getMergedEntityMetadata().clients?.fields || []).filter((f) => f.isCustom && f.exportable !== false);
+    const raw = await db.all<any>(
+      `SELECT c.*, s.name AS status_name
+       FROM clients c JOIN statuses s ON s.id = c.status_id
+       WHERE c.archived = 0 ORDER BY c.id DESC`
+    );
+    const customFields = (metadata.clients?.fields || []).filter((f) => f.isCustom && f.exportable !== false);
     rows = raw.map((r) => {
       const { custom_data, ...rest } = r;
       let parsed: Record<string, any> = {};
@@ -47,15 +46,13 @@ router.get('/export/:type', requireAuth, (req, res) => {
       return rest;
     });
   } else if (type === 'projects') {
-    const raw = db
-      .prepare(
-        `SELECT p.*, c.name AS client_name, pf.received, pf.due, pf.payment_status
-         FROM projects p JOIN clients c ON c.id = p.client_id
-         LEFT JOIN v_project_finance pf ON pf.project_id = p.id
-         ORDER BY p.id DESC`
-      )
-      .all() as any[];
-    const customFields = (getMergedEntityMetadata().projects?.fields || []).filter((f) => f.isCustom && f.exportable !== false);
+    const raw = await db.all<any>(
+      `SELECT p.*, c.name AS client_name, pf.received, pf.due, pf.payment_status
+       FROM projects p JOIN clients c ON c.id = p.client_id
+       LEFT JOIN v_project_finance pf ON pf.project_id = p.id
+       ORDER BY p.id DESC`
+    );
+    const customFields = (metadata.projects?.fields || []).filter((f) => f.isCustom && f.exportable !== false);
     rows = raw.map((r) => {
       const { custom_data, ...rest } = r;
       let parsed: Record<string, any> = {};
@@ -70,13 +67,11 @@ router.get('/export/:type', requireAuth, (req, res) => {
       return rest;
     });
   } else if (type === 'payments') {
-    rows = db
-      .prepare(
-        `SELECT pay.*, p.name AS project_name, c.name AS client_name
-         FROM payments pay JOIN projects p ON p.id = pay.project_id JOIN clients c ON c.id = p.client_id
-         ORDER BY pay.id DESC`
-      )
-      .all();
+    rows = await db.all(
+      `SELECT pay.*, p.name AS project_name, c.name AS client_name
+       FROM payments pay JOIN projects p ON p.id = pay.project_id JOIN clients c ON c.id = p.client_id
+       ORDER BY pay.id DESC`
+    );
   } else {
     res.status(400).json({ error: 'Invalid export type' });
     return;

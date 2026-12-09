@@ -112,7 +112,18 @@ Our philosophy is simple:
 - **Practical Daily Workflows:** Built around how agencies actually work—WhatsApp click-to-chat follow-ups, Kanban lead/deal pipelines, project milestones, quotations/invoices, and support tickets in one fast workspace.
 - **Open & Extensible:** Metadata-driven entities (`metadata/entities.json`), custom fields, and local workflow rules let every team tailor ClientKhata cleanly.
 
-> **Deployment Note (Vercel vs. Persistent Storage):** Currently, ClientKhata's backend (`server/index.ts`) uses Express + local SQLite (`better-sqlite3` writing to `data/crm.db` and `data/files/`). Vercel's serverless runtime has an **ephemeral filesystem** (no persistent local SQLite disk) and requires serverless `/api` functions + an external database (such as Turso/libSQL or Postgres) for cloud persistence. To use ClientKhata from mobile right now without losing data, either run it on a persistent Node host (VPS / Railway / Render with persistent disk), expose your local instance via Tailscale/Cloudflare Tunnel, or add a remote database adapter for Vercel.
+### Optional: Deploy to Vercel + Turso (Mobile & Cloud Access)
+
+ClientKhata runs 100% locally with `data/crm.db` by default, and also includes built-in support for **Vercel Serverless Functions** (`api/index.ts`, `vercel.json`) backed by **Turso (libSQL)** so you can access your CRM from mobile and desktop at `https://your-app.vercel.app/`:
+
+1. Create a free SQLite database on [Turso](https://turso.tech/) and copy your `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`.
+2. In your Vercel project **Settings → Environment Variables**, add:
+   - `TURSO_DATABASE_URL` (e.g. `libsql://your-db.turso.io`)
+   - `TURSO_AUTH_TOKEN`
+   - `AUTH_SECRET` (any long random string)
+3. Deploy (or redeploy) on Vercel. Tables, migrations (`001`–`005`), and the initial admin user (`admin@clientkhata.local` / `admin123`) are initialized automatically on first request.
+
+> **Deployment Note:** Without `TURSO_DATABASE_URL`, Vercel's serverless runtime has no persistent SQLite disk. Keep `TURSO_DATABASE_URL` unset for local-only `data/crm.db` mode, or set it on Vercel for persistent mobile/web access.
 
 ---
 

@@ -1,29 +1,29 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type Database from 'better-sqlite3';
+import { db } from './db.js';
 
 const MIGRATIONS_DIR = path.resolve(process.cwd(), 'migrations');
 
-function hasColumn(db: Database.Database, table: string, column: string): boolean {
-  const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+async function hasColumn(table: string, column: string): Promise<boolean> {
+  const cols = await db.all<{ name: string }>(`PRAGMA table_info(${table})`);
   return cols.some((c) => c.name === column);
 }
 
-function ensureColumn(db: Database.Database, table: string, column: string, definition: string) {
-  if (!hasColumn(db, table, column)) {
-    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition};`);
+async function ensureColumn(table: string, column: string, definition: string) {
+  if (!(await hasColumn(table, column))) {
+    await db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition};`);
   }
 }
 
-function relaxActivitiesTypeCheckIfNeeded(db: Database.Database) {
-  const row = db
-    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'activities'")
-    .get() as { sql?: string } | undefined;
+async function relaxActivitiesTypeCheckIfNeeded() {
+  const row = await db.get<{ sql?: string }>(
+    "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'activities'"
+  );
   if (!row?.sql || !row.sql.includes('CHECK')) return;
 
-  db.pragma('foreign_keys = OFF');
-  const tx = db.transaction(() => {
-    db.exec(`
+  await db.pragma('foreign_keys = OFF');
+  await db.transaction(async (tx) => {
+    await tx.exec(`
       DROP TRIGGER IF EXISTS trg_project_completed;
       DROP TRIGGER IF EXISTS trg_project_reopened;
       DROP TRIGGER IF EXISTS trg_payment_logged;
@@ -81,27 +81,25 @@ function relaxActivitiesTypeCheckIfNeeded(db: Database.Database) {
       END;
     `);
   });
-  tx();
-  db.pragma('foreign_keys = ON');
+  await db.pragma('foreign_keys = ON');
 }
 
-export function runMigrations(db: Database.Database) {
-  db.exec(`
+export async function runMigrations() {
+  await db.exec(`
     CREATE TABLE IF NOT EXISTS schema_migrations (
       id         TEXT PRIMARY KEY,
       applied_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
   `);
 
-  // Safe incremental column additions for existing databases
-  ensureColumn(db, 'clients', 'deal_value', 'INTEGER NOT NULL DEFAULT 0');
-  ensureColumn(db, 'clients', 'expected_close_date', 'TEXT');
-  ensureColumn(db, 'clients', 'probability', 'INTEGER NOT NULL DEFAULT 20');
-  ensureColumn(db, 'clients', 'lost_reason', 'TEXT');
-  ensureColumn(db, 'clients', 'custom_data', "TEXT NOT NULL DEFAULT '{}'");
-  ensureColumn(db, 'projects', 'custom_data', "TEXT NOT NULL DEFAULT '{}'");
+  await ensureColumn('clients', 'deal_value', 'INTEGER NOT NULL DEFAULT 0');
+  await ensureColumn('clients', 'expected_close_date', 'TEXT');
+  await ensureColumn('clients', 'probability', 'INTEGER NOT NULL DEFAULT 20');
+  await ensureColumn('clients', 'lost_reason', 'TEXT');
+  await ensureColumn('clients', 'custom_data', "TEXT NOT NULL DEFAULT '{}'");
+  await ensureColumn('projects', 'custom_data', "TEXT NOT NULL DEFAULT '{}'");
 
-  relaxActivitiesTypeCheckIfNeeded(db);
+  await relaxActivitiesTypeCheckIfNeeded();
 
   if (!fs.existsSync(MIGRATIONS_DIR)) return;
   const files = fs
@@ -109,16 +107,13 @@ export function runMigrations(db: Database.Database) {
     .filter((f) => f.endsWith('.sql'))
     .sort();
 
-  const checkStmt = db.prepare('SELECT 1 FROM schema_migrations WHERE id = ?');
-  const markStmt = db.prepare('INSERT INTO schema_migrations (id) VALUES (?)');
-
   for (const file of files) {
-    if (checkStmt.get(file)) continue;
+    const applied = await db.get('SELECT 1 FROM schema_migrations WHERE id = ?', file);
+    if (applied) continue;
     const sql = fs.readFileSync(path.join(MIGRATIONS_DIR, file), 'utf8');
-    const apply = db.transaction(() => {
-      db.exec(sql);
-      markStmt.run(file);
+    await db.transaction(async (tx) => {
+      await tx.exec(sql);
+      await tx.run('INSERT INTO schema_migrations (id) VALUES (?)', file);
     });
-    apply();
   }
 }

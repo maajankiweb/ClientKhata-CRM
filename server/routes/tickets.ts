@@ -4,7 +4,7 @@ import { requireAuth, requireRole, type AuthRequest } from '../auth.js';
 
 const router = Router();
 
-router.get('/', requireAuth, (req, res) => {
+router.get('/', requireAuth, async (req, res) => {
   const { client_id = '', status = '', priority = '', assigned_to = '', search = '' } =
     req.query as Record<string, string>;
   const where: string[] = ['1=1'];
@@ -32,24 +32,23 @@ router.get('/', requireAuth, (req, res) => {
     params.push(q, q, q, q);
   }
 
-  const tickets = db
-    .prepare(
-      `SELECT t.*, c.name AS client_name, c.code AS client_code, c.business_name,
-              u.name AS assigned_name
-       FROM tickets t
-       JOIN clients c ON c.id = t.client_id
-       LEFT JOIN users u ON u.id = t.assigned_to
-       WHERE ${where.join(' AND ')}
-       ORDER BY
-         CASE WHEN t.status IN ('Resolved','Closed') THEN 1 ELSE 0 END ASC,
-         t.id DESC`
-    )
-    .all(...params);
+  const tickets = await db.all(
+    `SELECT t.*, c.name AS client_name, c.code AS client_code, c.business_name,
+            u.name AS assigned_name
+     FROM tickets t
+     JOIN clients c ON c.id = t.client_id
+     LEFT JOIN users u ON u.id = t.assigned_to
+     WHERE ${where.join(' AND ')}
+     ORDER BY
+       CASE WHEN t.status IN ('Resolved','Closed') THEN 1 ELSE 0 END ASC,
+       t.id DESC`,
+    ...params
+  );
 
   res.json({ tickets });
 });
 
-router.post('/', requireAuth, requireRole('member'), (req: AuthRequest, res) => {
+router.post('/', requireAuth, requireRole('member'), async (req: AuthRequest, res) => {
   const b = req.body || {};
   if (!b.client_id || !b.subject || !String(b.subject).trim()) {
     res.status(400).json({ error: 'Client and Subject are required' });
@@ -60,25 +59,22 @@ router.post('/', requireAuth, requireRole('member'), (req: AuthRequest, res) => 
   const resolvedDate =
     b.resolved_date || (status === 'Resolved' || status === 'Closed' ? new Date().toISOString().slice(0, 10) : null);
 
-  const result = db
-    .prepare(
-      `INSERT INTO tickets (client_id, subject, description, priority, status, assigned_to, resolved_date)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`
-    )
-    .run(
-      Number(b.client_id),
-      String(b.subject).trim(),
-      b.description || null,
-      b.priority || 'Medium',
-      status,
-      b.assigned_to ? Number(b.assigned_to) : req.user?.id || null,
-      resolvedDate
-    );
+  const result = await db.run(
+    `INSERT INTO tickets (client_id, subject, description, priority, status, assigned_to, resolved_date)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    Number(b.client_id),
+    String(b.subject).trim(),
+    b.description || null,
+    b.priority || 'Medium',
+    status,
+    b.assigned_to ? Number(b.assigned_to) : req.user?.id || null,
+    resolvedDate
+  );
 
-  const ticketId = Number(result.lastInsertRowid);
-  const ticket = db.prepare('SELECT * FROM tickets WHERE id = ?').get(ticketId) as any;
+  const ticket = await db.get<any>('SELECT * FROM tickets WHERE id = ?', result.lastInsertRowid);
 
-  db.prepare('INSERT INTO activities (client_id, type, text, created_by) VALUES (?, ?, ?, ?)').run(
+  await db.run(
+    'INSERT INTO activities (client_id, type, text, created_by) VALUES (?, ?, ?, ?)',
     Number(b.client_id),
     'Note',
     `Ticket ${ticket.code} opened (${b.priority || 'Medium'}): ${String(b.subject).trim()}`,
@@ -88,9 +84,9 @@ router.post('/', requireAuth, requireRole('member'), (req: AuthRequest, res) => 
   res.status(201).json({ ticket });
 });
 
-router.patch('/:id', requireAuth, requireRole('member'), (req: AuthRequest, res) => {
+router.patch('/:id', requireAuth, requireRole('member'), async (req: AuthRequest, res) => {
   const id = String(req.params.id);
-  const existing = db.prepare('SELECT * FROM tickets WHERE id = ?').get(id) as any;
+  const existing = await db.get<any>('SELECT * FROM tickets WHERE id = ?', id);
   if (!existing) {
     res.status(404).json({ error: 'Ticket not found' });
     return;
@@ -105,11 +101,10 @@ router.patch('/:id', requireAuth, requireRole('member'), (req: AuthRequest, res)
     resolvedDate = null;
   }
 
-  db.prepare(
+  await db.run(
     `UPDATE tickets SET
       subject = ?, description = ?, priority = ?, status = ?, assigned_to = ?, resolved_date = ?
-     WHERE id = ?`
-  ).run(
+     WHERE id = ?`,
     b.subject !== undefined ? String(b.subject).trim() : existing.subject,
     b.description !== undefined ? b.description || null : existing.description,
     b.priority ?? existing.priority,
@@ -120,7 +115,8 @@ router.patch('/:id', requireAuth, requireRole('member'), (req: AuthRequest, res)
   );
 
   if (nextStatus !== existing.status) {
-    db.prepare('INSERT INTO activities (client_id, type, text, created_by) VALUES (?, ?, ?, ?)').run(
+    await db.run(
+      'INSERT INTO activities (client_id, type, text, created_by) VALUES (?, ?, ?, ?)',
       existing.client_id,
       'Status Changed',
       `Ticket ${existing.code} marked ${nextStatus}`,
@@ -131,8 +127,8 @@ router.patch('/:id', requireAuth, requireRole('member'), (req: AuthRequest, res)
   res.json({ ok: true });
 });
 
-router.delete('/:id', requireAuth, requireRole('member'), (req, res) => {
-  db.prepare('DELETE FROM tickets WHERE id = ?').run(String(req.params.id));
+router.delete('/:id', requireAuth, requireRole('member'), async (req, res) => {
+  await db.run('DELETE FROM tickets WHERE id = ?', String(req.params.id));
   res.json({ ok: true });
 });
 

@@ -8,7 +8,7 @@ const inputArg = process.argv[2];
 const defaultPath = path.resolve(process.cwd(), 'data', 'import', 'Agency_Work_Report.xlsx');
 const filePath = inputArg ? path.resolve(process.cwd(), inputArg) : defaultPath;
 
-initDatabase();
+await initDatabase();
 
 if (!fs.existsSync(filePath)) {
   console.log(`No Excel file found at: ${filePath}`);
@@ -18,7 +18,7 @@ if (!fs.existsSync(filePath)) {
 }
 
 const buffer = fs.readFileSync(filePath);
-const summary = importExcelBuffer(buffer);
+const summary = await importExcelBuffer(buffer);
 
 console.log('--- Excel Import Summary ---');
 console.log(`File     : ${filePath}`);

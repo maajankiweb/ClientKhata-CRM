@@ -4,7 +4,7 @@ import { requireAuth, requireRole } from '../auth.js';
 
 const router = Router();
 
-router.get('/', requireAuth, (req, res) => {
+router.get('/', requireAuth, async (req, res) => {
   const { activeOnly = '', category = '', search = '' } = req.query as Record<string, string>;
   const where: string[] = ['1=1'];
   const params: any[] = [];
@@ -20,46 +20,42 @@ router.get('/', requireAuth, (req, res) => {
     params.push(q, q, q, q);
   }
 
-  const services = db.prepare(`SELECT * FROM services WHERE ${where.join(' AND ')} ORDER BY id DESC`).all(...params);
+  const services = await db.all(`SELECT * FROM services WHERE ${where.join(' AND ')} ORDER BY id DESC`, ...params);
   res.json({ services });
 });
 
-router.post('/', requireAuth, requireRole('member'), (req, res) => {
+router.post('/', requireAuth, requireRole('member'), async (req, res) => {
   const b = req.body || {};
   if (!b.name || !String(b.name).trim()) {
     res.status(400).json({ error: 'Service name is required' });
     return;
   }
 
-  const result = db
-    .prepare(
-      'INSERT INTO services (name, description, default_price, tax_pct, category, is_active) VALUES (?, ?, ?, ?, ?, ?)'
-    )
-    .run(
-      String(b.name).trim(),
-      b.description || null,
-      Math.max(0, Math.round(Number(b.default_price || 0))),
-      Math.min(100, Math.max(0, Number(b.tax_pct ?? 18))),
-      String(b.category || 'General').trim(),
-      b.is_active === 0 || b.is_active === false ? 0 : 1
-    );
+  const result = await db.run(
+    'INSERT INTO services (name, description, default_price, tax_pct, category, is_active) VALUES (?, ?, ?, ?, ?, ?)',
+    String(b.name).trim(),
+    b.description || null,
+    Math.max(0, Math.round(Number(b.default_price || 0))),
+    Math.min(100, Math.max(0, Number(b.tax_pct ?? 18))),
+    String(b.category || 'General').trim(),
+    b.is_active === 0 || b.is_active === false ? 0 : 1
+  );
 
-  const service = db.prepare('SELECT * FROM services WHERE id = ?').get(Number(result.lastInsertRowid));
+  const service = await db.get('SELECT * FROM services WHERE id = ?', result.lastInsertRowid);
   res.status(201).json({ service });
 });
 
-router.patch('/:id', requireAuth, requireRole('member'), (req, res) => {
+router.patch('/:id', requireAuth, requireRole('member'), async (req, res) => {
   const id = String(req.params.id);
-  const existing = db.prepare('SELECT * FROM services WHERE id = ?').get(id) as any;
+  const existing = await db.get<any>('SELECT * FROM services WHERE id = ?', id);
   if (!existing) {
     res.status(404).json({ error: 'Service not found' });
     return;
   }
 
   const b = req.body || {};
-  db.prepare(
-    'UPDATE services SET name = ?, description = ?, default_price = ?, tax_pct = ?, category = ?, is_active = ? WHERE id = ?'
-  ).run(
+  await db.run(
+    'UPDATE services SET name = ?, description = ?, default_price = ?, tax_pct = ?, category = ?, is_active = ? WHERE id = ?',
     b.name !== undefined ? String(b.name).trim() : existing.name,
     b.description !== undefined ? b.description || null : existing.description,
     b.default_price !== undefined ? Math.max(0, Math.round(Number(b.default_price || 0))) : existing.default_price,
@@ -72,8 +68,8 @@ router.patch('/:id', requireAuth, requireRole('member'), (req, res) => {
   res.json({ ok: true });
 });
 
-router.delete('/:id', requireAuth, requireRole('manager'), (req, res) => {
-  db.prepare('DELETE FROM services WHERE id = ?').run(String(req.params.id));
+router.delete('/:id', requireAuth, requireRole('manager'), async (req, res) => {
+  await db.run('DELETE FROM services WHERE id = ?', String(req.params.id));
   res.json({ ok: true });
 });
 

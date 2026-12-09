@@ -6,11 +6,9 @@ import { buildSimplePdf } from '../pdf.js';
 
 const router = Router();
 
-function nextInvoiceNumber(docType: 'Quotation' | 'Invoice'): string {
+async function nextInvoiceNumber(docType: 'Quotation' | 'Invoice'): Promise<string> {
   const prefix = docType === 'Quotation' ? 'QT' : 'INV';
-  const rows = db
-    .prepare('SELECT number FROM invoices WHERE doc_type = ? ORDER BY id DESC')
-    .all(docType) as { number: string }[];
+  const rows = await db.all<{ number: string }>('SELECT number FROM invoices WHERE doc_type = ? ORDER BY id DESC', docType);
   let maxNum = 0;
   for (const r of rows) {
     const match = r.number.match(/(\d+)$/);
@@ -39,7 +37,7 @@ function buildCoveringMessage(params: {
   );
 }
 
-router.get('/', requireAuth, (req, res) => {
+router.get('/', requireAuth, async (req, res) => {
   const { doc_type = '', status = '', client_id = '', search = '' } = req.query as Record<string, string>;
   const where: string[] = ['1=1'];
   const params: any[] = [];
@@ -62,53 +60,50 @@ router.get('/', requireAuth, (req, res) => {
     params.push(q, q, q);
   }
 
-  const invoices = db
-    .prepare(
-      `SELECT i.*, c.name AS client_name, c.business_name, c.whatsapp, c.phone, c.email,
-              p.name AS project_name, p.code AS project_code
-       FROM invoices i
-       JOIN clients c ON c.id = i.client_id
-       LEFT JOIN projects p ON p.id = i.project_id
-       WHERE ${where.join(' AND ')}
-       ORDER BY i.id DESC`
-    )
-    .all(...params) as any[];
+  const invoices = await db.all<any>(
+    `SELECT i.*, c.name AS client_name, c.business_name, c.whatsapp, c.phone, c.email,
+            p.name AS project_name, p.code AS project_code
+     FROM invoices i
+     JOIN clients c ON c.id = i.client_id
+     LEFT JOIN projects p ON p.id = i.project_id
+     WHERE ${where.join(' AND ')}
+     ORDER BY i.id DESC`,
+    ...params
+  );
 
-  const itemStmt = db.prepare('SELECT * FROM invoice_items WHERE invoice_id = ? ORDER BY id ASC');
   for (const inv of invoices) {
-    inv.items = itemStmt.all(inv.id);
+    inv.items = await db.all('SELECT * FROM invoice_items WHERE invoice_id = ? ORDER BY id ASC', inv.id);
   }
 
   res.json({ invoices });
 });
 
-router.get('/:id', requireAuth, (req, res) => {
-  const inv = db
-    .prepare(
-      `SELECT i.*, c.name AS client_name, c.business_name, c.whatsapp, c.phone, c.email, c.address, c.city,
-              p.name AS project_name, p.code AS project_code
-       FROM invoices i
-       JOIN clients c ON c.id = i.client_id
-       LEFT JOIN projects p ON p.id = i.project_id
-       WHERE i.id = ?`
-    )
-    .get(String(req.params.id)) as any;
+router.get('/:id', requireAuth, async (req, res) => {
+  const inv = await db.get<any>(
+    `SELECT i.*, c.name AS client_name, c.business_name, c.whatsapp, c.phone, c.email, c.address, c.city,
+            p.name AS project_name, p.code AS project_code
+     FROM invoices i
+     JOIN clients c ON c.id = i.client_id
+     LEFT JOIN projects p ON p.id = i.project_id
+     WHERE i.id = ?`,
+    String(req.params.id)
+  );
 
   if (!inv) {
     res.status(404).json({ error: 'Document not found' });
     return;
   }
-  inv.items = db.prepare('SELECT * FROM invoice_items WHERE invoice_id = ? ORDER BY id ASC').all(inv.id);
+  inv.items = await db.all('SELECT * FROM invoice_items WHERE invoice_id = ? ORDER BY id ASC', inv.id);
   res.json({ invoice: inv });
 });
 
-router.post('/', requireAuth, requireRole('member'), (req: AuthRequest, res) => {
+router.post('/', requireAuth, requireRole('member'), async (req: AuthRequest, res) => {
   const raw = req.body || {};
   const docType: 'Quotation' | 'Invoice' = raw.doc_type === 'Quotation' ? 'Quotation' : 'Invoice';
   const issueDate = raw.issue_date || new Date().toISOString().slice(0, 10);
   const b = { doc_type: docType, status: 'Draft', issue_date: issueDate, ...raw };
 
-  const metaErr = validateRecordAgainstMetadata('invoices', b, false);
+  const metaErr = await validateRecordAgainstMetadata('invoices', b, false);
   if (metaErr) {
     res.status(400).json({ error: metaErr });
     return;
@@ -120,13 +115,13 @@ router.post('/', requireAuth, requireRole('member'), (req: AuthRequest, res) => 
     return;
   }
 
-  const client = db.prepare('SELECT id, name FROM clients WHERE id = ?').get(Number(b.client_id)) as any;
+  const client = await db.get<any>('SELECT id, name FROM clients WHERE id = ?', Number(b.client_id));
   if (!client) {
     res.status(404).json({ error: 'Selected client does not exist' });
     return;
   }
 
-  const companySetting = db.prepare("SELECT value FROM settings WHERE key = 'company_name'").get() as any;
+  const companySetting = await db.get<any>("SELECT value FROM settings WHERE key = 'company_name'");
   const companyName = companySetting?.value || 'My Agency';
 
   let subtotal = 0;
@@ -152,7 +147,7 @@ router.post('/', requireAuth, requireRole('member'), (req: AuthRequest, res) => 
 
   const discount = Math.max(0, Math.round(Number(b.discount || 0)));
   const total = Math.max(0, subtotal + taxTotal - discount);
-  const number = nextInvoiceNumber(docType);
+  const number = await nextInvoiceNumber(docType);
   const itemsSummary = normalizedItems.map((i: any) => `${i.name} (x${i.quantity})`).join(', ');
   const messageText =
     b.message_text ||
@@ -168,58 +163,60 @@ router.post('/', requireAuth, requireRole('member'), (req: AuthRequest, res) => 
 
   const customDataJson = typeof b.custom_data === 'string' ? b.custom_data : JSON.stringify(b.custom_data || {});
 
-  const tx = db.transaction(() => {
-    const invRes = db
-      .prepare(
-        `INSERT INTO invoices (
-          number, doc_type, client_id, project_id, status, issue_date, due_date,
-          subtotal, discount, tax_total, total, notes, message_text, custom_data, created_by
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      )
-      .run(
-        number,
-        docType,
-        Number(b.client_id),
-        b.project_id ? Number(b.project_id) : null,
-        b.status || 'Draft',
-        issueDate,
-        b.due_date || null,
-        subtotal,
-        discount,
-        taxTotal,
-        total,
-        b.notes || null,
-        messageText,
-        customDataJson,
-        req.user?.id || null
-      );
-    const invoiceId = Number(invRes.lastInsertRowid);
-
-    const itemStmt = db.prepare(
-      `INSERT INTO invoice_items (invoice_id, service_id, name, description, quantity, unit_price, tax_pct, line_total)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+  const invoiceId = await db.transaction(async (tx) => {
+    const invRes = await tx.run(
+      `INSERT INTO invoices (
+        number, doc_type, client_id, project_id, status, issue_date, due_date,
+        subtotal, discount, tax_total, total, notes, message_text, custom_data, created_by
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      number,
+      docType,
+      Number(b.client_id),
+      b.project_id ? Number(b.project_id) : null,
+      b.status || 'Draft',
+      issueDate,
+      b.due_date || null,
+      subtotal,
+      discount,
+      taxTotal,
+      total,
+      b.notes || null,
+      messageText,
+      customDataJson,
+      req.user?.id || null
     );
+    const invId = invRes.lastInsertRowid;
+
     for (const it of normalizedItems) {
-      itemStmt.run(invoiceId, it.service_id, it.name, it.description, it.quantity, it.unit_price, it.tax_pct, it.line_total);
+      await tx.run(
+        `INSERT INTO invoice_items (invoice_id, service_id, name, description, quantity, unit_price, tax_pct, line_total)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        invId,
+        it.service_id,
+        it.name,
+        it.description,
+        it.quantity,
+        it.unit_price,
+        it.tax_pct,
+        it.line_total
+      );
     }
 
-    let paymentId: number | null = null;
     if ((b.status || 'Draft') === 'Paid' && b.project_id && total > 0) {
-      const payRes = db
-        .prepare('INSERT INTO payments (project_id, amount, paid_on, method, kind, note) VALUES (?, ?, ?, ?, ?, ?)')
-        .run(
-          Number(b.project_id),
-          total,
-          b.paid_on || issueDate,
-          b.payment_method || 'UPI',
-          'payment',
-          `Payment for ${number}`
-        );
-      paymentId = Number(payRes.lastInsertRowid);
-      db.prepare('UPDATE invoices SET payment_id = ? WHERE id = ?').run(paymentId, invoiceId);
+      const payRes = await tx.run(
+        'INSERT INTO payments (project_id, amount, paid_on, method, kind, note) VALUES (?, ?, ?, ?, ?, ?)',
+        Number(b.project_id),
+        total,
+        b.paid_on || issueDate,
+        b.payment_method || 'UPI',
+        'payment',
+        `Payment for ${number}`
+      );
+      await tx.run('UPDATE invoices SET payment_id = ? WHERE id = ?', payRes.lastInsertRowid, invId);
     }
 
-    db.prepare('INSERT INTO activities (client_id, project_id, type, text, created_by) VALUES (?, ?, ?, ?, ?)').run(
+    await tx.run(
+      'INSERT INTO activities (client_id, project_id, type, text, created_by) VALUES (?, ?, ?, ?, ?)',
       Number(b.client_id),
       b.project_id ? Number(b.project_id) : null,
       'Proposal Sent',
@@ -227,18 +224,17 @@ router.post('/', requireAuth, requireRole('member'), (req: AuthRequest, res) => 
       req.user?.id || null
     );
 
-    return invoiceId;
+    return invId;
   });
 
-  const invoiceId = tx();
-  const created = db.prepare('SELECT * FROM invoices WHERE id = ?').get(invoiceId) as any;
-  created.items = db.prepare('SELECT * FROM invoice_items WHERE invoice_id = ?').all(invoiceId);
+  const created = await db.get<any>('SELECT * FROM invoices WHERE id = ?', invoiceId);
+  created.items = await db.all('SELECT * FROM invoice_items WHERE invoice_id = ? ORDER BY id ASC', invoiceId);
   res.status(201).json({ invoice: created });
 });
 
-router.patch('/:id', requireAuth, requireRole('member'), (req: AuthRequest, res) => {
+router.patch('/:id', requireAuth, requireRole('member'), async (req: AuthRequest, res) => {
   const id = String(req.params.id);
-  const existing = db.prepare('SELECT * FROM invoices WHERE id = ?').get(id) as any;
+  const existing = await db.get<any>('SELECT * FROM invoices WHERE id = ?', id);
   if (!existing) {
     res.status(404).json({ error: 'Invoice not found' });
     return;
@@ -248,35 +244,34 @@ router.patch('/:id', requireAuth, requireRole('member'), (req: AuthRequest, res)
   const nextStatus = b.status ?? existing.status;
   const projectId = b.project_id !== undefined ? (b.project_id ? Number(b.project_id) : null) : existing.project_id;
 
-  const tx = db.transaction(() => {
+  await db.transaction(async (tx) => {
     let paymentId = existing.payment_id;
     if (nextStatus === 'Paid' && !paymentId && existing.total > 0) {
       let targetProjectId = projectId;
       if (!targetProjectId) {
-        const clientProj = db
-          .prepare('SELECT id FROM projects WHERE client_id = ? ORDER BY id DESC LIMIT 1')
-          .get(existing.client_id) as { id?: number } | undefined;
+        const clientProj = await tx.get<{ id?: number }>(
+          'SELECT id FROM projects WHERE client_id = ? ORDER BY id DESC LIMIT 1',
+          existing.client_id
+        );
         targetProjectId = clientProj?.id || null;
       }
       if (targetProjectId) {
-        const payRes = db
-          .prepare('INSERT INTO payments (project_id, amount, paid_on, method, kind, note) VALUES (?, ?, ?, ?, ?, ?)')
-          .run(
-            targetProjectId,
-            existing.total,
-            b.paid_on || new Date().toISOString().slice(0, 10),
-            b.payment_method || 'UPI',
-            'payment',
-            `Linked from ${existing.number}`
-          );
-        paymentId = Number(payRes.lastInsertRowid);
+        const payRes = await tx.run(
+          'INSERT INTO payments (project_id, amount, paid_on, method, kind, note) VALUES (?, ?, ?, ?, ?, ?)',
+          targetProjectId,
+          existing.total,
+          b.paid_on || new Date().toISOString().slice(0, 10),
+          b.payment_method || 'UPI',
+          'payment',
+          `Linked from ${existing.number}`
+        );
+        paymentId = payRes.lastInsertRowid;
       }
     }
 
-    db.prepare(
+    await tx.run(
       `UPDATE invoices SET status = ?, due_date = ?, notes = ?, message_text = ?, project_id = ?, payment_id = ?
-       WHERE id = ?`
-    ).run(
+       WHERE id = ?`,
       nextStatus,
       b.due_date !== undefined ? b.due_date || null : existing.due_date,
       b.notes !== undefined ? b.notes || null : existing.notes,
@@ -287,7 +282,8 @@ router.patch('/:id', requireAuth, requireRole('member'), (req: AuthRequest, res)
     );
 
     if (nextStatus !== existing.status) {
-      db.prepare('INSERT INTO activities (client_id, project_id, type, text, created_by) VALUES (?, ?, ?, ?, ?)').run(
+      await tx.run(
+        'INSERT INTO activities (client_id, project_id, type, text, created_by) VALUES (?, ?, ?, ?, ?)',
         existing.client_id,
         projectId,
         'Status Changed',
@@ -297,25 +293,23 @@ router.patch('/:id', requireAuth, requireRole('member'), (req: AuthRequest, res)
     }
   });
 
-  tx();
-  const updated = db.prepare('SELECT * FROM invoices WHERE id = ?').get(id);
+  const updated = await db.get('SELECT * FROM invoices WHERE id = ?', id);
   res.json({ invoice: updated });
 });
 
-router.get('/:id/pdf', requireAuth, (req, res) => {
-  const inv = db
-    .prepare(
-      `SELECT i.*, c.name AS client_name, c.business_name, c.phone, c.email, c.address, c.city
-       FROM invoices i JOIN clients c ON c.id = i.client_id WHERE i.id = ?`
-    )
-    .get(String(req.params.id)) as any;
+router.get('/:id/pdf', requireAuth, async (req, res) => {
+  const inv = await db.get<any>(
+    `SELECT i.*, c.name AS client_name, c.business_name, c.phone, c.email, c.address, c.city
+     FROM invoices i JOIN clients c ON c.id = i.client_id WHERE i.id = ?`,
+    String(req.params.id)
+  );
 
   if (!inv) {
     res.status(404).json({ error: 'Document not found' });
     return;
   }
-  const items = db.prepare('SELECT * FROM invoice_items WHERE invoice_id = ? ORDER BY id ASC').all(inv.id) as any[];
-  const companySetting = db.prepare("SELECT value FROM settings WHERE key = 'company_name'").get() as any;
+  const items = await db.all<any>('SELECT * FROM invoice_items WHERE invoice_id = ? ORDER BY id ASC', inv.id);
+  const companySetting = await db.get<any>("SELECT value FROM settings WHERE key = 'company_name'");
   const companyName = companySetting?.value || 'My Agency';
 
   const lines = [
@@ -349,8 +343,8 @@ router.get('/:id/pdf', requireAuth, (req, res) => {
   res.send(pdfBuffer);
 });
 
-router.delete('/:id', requireAuth, requireRole('manager'), (req, res) => {
-  db.prepare('DELETE FROM invoices WHERE id = ?').run(String(req.params.id));
+router.delete('/:id', requireAuth, requireRole('manager'), async (req, res) => {
+  await db.run('DELETE FROM invoices WHERE id = ?', String(req.params.id));
   res.json({ ok: true });
 });
 

@@ -12,11 +12,11 @@ import {
 const router = Router();
 const VALID_TYPES: FieldType[] = ['text', 'textarea', 'number', 'currency', 'date', 'select', 'checkbox', 'email', 'phone'];
 
-router.get('/', requireAuth, (_req, res) => {
-  res.json({ entities: getMergedEntityMetadata() });
+router.get('/', requireAuth, async (_req, res) => {
+  res.json({ entities: await getMergedEntityMetadata() });
 });
 
-router.put('/:entity/labels', requireAuth, requireRole('admin'), (req, res) => {
+router.put('/:entity/labels', requireAuth, requireRole('admin'), async (req, res) => {
   const entity = String(req.params.entity);
   const base = loadBaseMetadata();
   if (!base[entity]) {
@@ -25,7 +25,7 @@ router.put('/:entity/labels', requireAuth, requireRole('admin'), (req, res) => {
   }
 
   const { label, pluralLabel, labelOverrides } = req.body || {};
-  const current = getEntityOverrides(entity);
+  const current = await getEntityOverrides(entity);
   const next = {
     ...current,
     ...(label !== undefined ? { label: String(label).trim() || undefined } : {}),
@@ -35,11 +35,12 @@ router.put('/:entity/labels', requireAuth, requireRole('admin'), (req, res) => {
       ...(labelOverrides && typeof labelOverrides === 'object' ? labelOverrides : {}),
     },
   };
-  saveEntityOverrides(entity, next);
-  res.json({ entity: getMergedEntityMetadata()[entity] });
+  await saveEntityOverrides(entity, next);
+  const all = await getMergedEntityMetadata();
+  res.json({ entity: all[entity] });
 });
 
-router.post('/:entity/custom-fields', requireAuth, requireRole('admin'), (req, res) => {
+router.post('/:entity/custom-fields', requireAuth, requireRole('admin'), async (req, res) => {
   const entity = String(req.params.entity);
   const base = loadBaseMetadata();
   if (!base[entity]) {
@@ -77,7 +78,7 @@ router.post('/:entity/custom-fields', requireAuth, requireRole('admin'), (req, r
     return;
   }
 
-  const current = getEntityOverrides(entity);
+  const current = await getEntityOverrides(entity);
   const customFields = [...(current.customFields || [])];
   if (customFields.some((f) => f.name === fieldName)) {
     res.status(409).json({ error: `A custom field named "${fieldName}" already exists` });
@@ -100,19 +101,21 @@ router.post('/:entity/custom-fields', requireAuth, requireRole('admin'), (req, r
   };
 
   customFields.push(newField);
-  saveEntityOverrides(entity, { ...current, customFields });
-  res.status(201).json({ field: newField, entity: getMergedEntityMetadata()[entity] });
+  await saveEntityOverrides(entity, { ...current, customFields });
+  const all = await getMergedEntityMetadata();
+  res.status(201).json({ field: newField, entity: all[entity] });
 });
 
-router.delete('/:entity/custom-fields/:fieldName', requireAuth, requireRole('admin'), (req, res) => {
+router.delete('/:entity/custom-fields/:fieldName', requireAuth, requireRole('admin'), async (req, res) => {
   const entity = String(req.params.entity);
   const fieldName = String(req.params.fieldName);
-  const current = getEntityOverrides(entity);
+  const current = await getEntityOverrides(entity);
   const customFields = (current.customFields || []).filter((f) => f.name !== fieldName);
   const labelOverrides = { ...(current.labelOverrides || {}) };
   delete labelOverrides[fieldName];
-  saveEntityOverrides(entity, { ...current, customFields, labelOverrides });
-  res.json({ ok: true, entity: getMergedEntityMetadata()[entity] });
+  await saveEntityOverrides(entity, { ...current, customFields, labelOverrides });
+  const all = await getMergedEntityMetadata();
+  res.json({ ok: true, entity: all[entity] });
 });
 
 export default router;

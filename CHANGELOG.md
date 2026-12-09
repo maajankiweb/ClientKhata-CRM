@@ -2,6 +2,13 @@
 
 All notable changes to **ClientKhata** will be documented in this file.
 
+## [1.4.1] - Vercel & Turso (libSQL) Support
+
+### Added
+- **Dual Database Engine (`server/db.ts`)**: Runs locally with `better-sqlite3` (`data/crm.db`) by default, and automatically switches to **Turso / libSQL** (`@libsql/client`) when `TURSO_DATABASE_URL` is configured.
+- **Vercel Serverless Entry (`api/index.ts`, `vercel.json`)**: Routes `/api/*`, `/lead-form`, and `/data/files/*` to the Express serverless handler while serving the React SPA from `dist/`.
+- **Serverless Document Storage (`migrations/005_document_blobs.sql`)**: Stores uploaded files in `document_blobs` when running in Turso/serverless mode so uploads persist across requests.
+
 ## [1.4.0] - Phase 4 (Support Tickets & Light SMTP Email)
 
 ### Added

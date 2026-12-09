@@ -6,12 +6,12 @@ import { runWorkflowsForEvent } from '../workflows.js';
 
 const router = Router();
 
-router.get('/statuses', requireAuth, (_req, res) => {
-  const statuses = db.prepare('SELECT * FROM statuses ORDER BY sort_order ASC, id ASC').all();
+router.get('/statuses', requireAuth, async (_req, res) => {
+  const statuses = await db.all('SELECT * FROM statuses ORDER BY sort_order ASC, id ASC');
   res.json({ statuses });
 });
 
-router.get('/', requireAuth, (req, res) => {
+router.get('/', requireAuth, async (req, res) => {
   const { search = '', status_id = '', source = '', archived = '0' } = req.query as Record<string, string>;
   const where: string[] = ['c.archived = ?'];
   const params: any[] = [archived === '1' ? 1 : 0];
@@ -30,94 +30,88 @@ router.get('/', requireAuth, (req, res) => {
     params.push(source);
   }
 
-  const rows = db
-    .prepare(
-      `SELECT c.*, s.name AS status_name, u.name AS assigned_name,
-              COALESCE((SELECT SUM(pf.budget) FROM v_project_finance pf WHERE pf.client_id = c.id), 0) AS total_budget,
-              COALESCE((SELECT SUM(pf.received) FROM v_project_finance pf WHERE pf.client_id = c.id), 0) AS total_received,
-              COALESCE((SELECT SUM(pf.due) FROM v_project_finance pf WHERE pf.client_id = c.id AND pf.due > 0), 0) AS total_due
-       FROM clients c
-       JOIN statuses s ON s.id = c.status_id
-       LEFT JOIN users u ON u.id = c.assigned_to
-       WHERE ${where.join(' AND ')}
-       ORDER BY c.id DESC`
-    )
-    .all(...params);
+  const rows = await db.all(
+    `SELECT c.*, s.name AS status_name, u.name AS assigned_name,
+            COALESCE((SELECT SUM(pf.budget) FROM v_project_finance pf WHERE pf.client_id = c.id), 0) AS total_budget,
+            COALESCE((SELECT SUM(pf.received) FROM v_project_finance pf WHERE pf.client_id = c.id), 0) AS total_received,
+            COALESCE((SELECT SUM(pf.due) FROM v_project_finance pf WHERE pf.client_id = c.id AND pf.due > 0), 0) AS total_due
+     FROM clients c
+     JOIN statuses s ON s.id = c.status_id
+     LEFT JOIN users u ON u.id = c.assigned_to
+     WHERE ${where.join(' AND ')}
+     ORDER BY c.id DESC`,
+    ...params
+  );
 
   res.json({ clients: rows });
 });
 
-router.get('/:id', requireAuth, (req, res) => {
+router.get('/:id', requireAuth, async (req, res) => {
   const id = String(req.params.id);
-  const client = db
-    .prepare(
-      `SELECT c.*, s.name AS status_name, u.name AS assigned_name
-       FROM clients c
-       JOIN statuses s ON s.id = c.status_id
-       LEFT JOIN users u ON u.id = c.assigned_to
-       WHERE c.id = ?`
-    )
-    .get(id);
+  const client = await db.get(
+    `SELECT c.*, s.name AS status_name, u.name AS assigned_name
+     FROM clients c
+     JOIN statuses s ON s.id = c.status_id
+     LEFT JOIN users u ON u.id = c.assigned_to
+     WHERE c.id = ?`,
+    id
+  );
 
   if (!client) {
     res.status(404).json({ error: 'Client not found' });
     return;
   }
 
-  const projects = db
-    .prepare(
+  const [projects, followups, meetings, payments, documents, messageLog, activities, tickets, emailLog] = await Promise.all([
+    db.all(
       `SELECT p.*, pf.received, pf.due, pf.payment_status
        FROM projects p
        LEFT JOIN v_project_finance pf ON pf.project_id = p.id
-       WHERE p.client_id = ? ORDER BY p.id DESC`
-    )
-    .all(id);
-  const followups = db.prepare('SELECT * FROM followups WHERE client_id = ? ORDER BY due_date ASC').all(id);
-  const meetings = db.prepare('SELECT * FROM meetings WHERE client_id = ? ORDER BY meeting_date DESC').all(id);
-  const payments = db
-    .prepare(
+       WHERE p.client_id = ? ORDER BY p.id DESC`,
+      id
+    ),
+    db.all('SELECT * FROM followups WHERE client_id = ? ORDER BY due_date ASC', id),
+    db.all('SELECT * FROM meetings WHERE client_id = ? ORDER BY meeting_date DESC', id),
+    db.all(
       `SELECT pay.*, p.name AS project_name, p.code AS project_code
        FROM payments pay
        JOIN projects p ON p.id = pay.project_id
-       WHERE p.client_id = ? ORDER BY pay.id DESC`
-    )
-    .all(id);
-  const documents = db.prepare('SELECT * FROM documents WHERE client_id = ? ORDER BY id DESC').all(id);
-  const messageLog = db
-    .prepare(
+       WHERE p.client_id = ? ORDER BY pay.id DESC`,
+      id
+    ),
+    db.all('SELECT * FROM documents WHERE client_id = ? ORDER BY id DESC', id),
+    db.all(
       `SELECT m.*, t.name AS template_name
        FROM message_log m LEFT JOIN templates t ON t.id = m.template_id
-       WHERE m.client_id = ? ORDER BY m.id DESC`
-    )
-    .all(id);
-  const activities = db
-    .prepare(
+       WHERE m.client_id = ? ORDER BY m.id DESC`,
+      id
+    ),
+    db.all(
       `SELECT a.*, u.name AS actor_name
        FROM activities a LEFT JOIN users u ON u.id = a.created_by
-       WHERE a.client_id = ? ORDER BY a.id DESC`
-    )
-    .all(id);
-  const tickets = db
-    .prepare(
+       WHERE a.client_id = ? ORDER BY a.id DESC`,
+      id
+    ),
+    db.all(
       `SELECT t.*, u.name AS assigned_name
        FROM tickets t LEFT JOIN users u ON u.id = t.assigned_to
-       WHERE t.client_id = ? ORDER BY t.id DESC`
-    )
-    .all(id);
-  const emailLog = db
-    .prepare(
+       WHERE t.client_id = ? ORDER BY t.id DESC`,
+      id
+    ),
+    db.all(
       `SELECT e.*, t.name AS template_name, u.name AS sender_name
        FROM email_log e LEFT JOIN email_templates t ON t.id = e.template_id LEFT JOIN users u ON u.id = e.sent_by
-       WHERE e.client_id = ? ORDER BY e.id DESC`
-    )
-    .all(id);
+       WHERE e.client_id = ? ORDER BY e.id DESC`,
+      id
+    ),
+  ]);
 
   res.json({ client, projects, followups, meetings, payments, documents, messageLog, activities, tickets, emailLog });
 });
 
-router.post('/', requireAuth, requireRole('member'), (req: AuthRequest, res) => {
+router.post('/', requireAuth, requireRole('member'), async (req: AuthRequest, res) => {
   const b = { status_id: 1, source: 'Other', ...(req.body || {}) };
-  const metaErr = validateRecordAgainstMetadata('clients', b, false);
+  const metaErr = await validateRecordAgainstMetadata('clients', b, false);
   if (metaErr) {
     res.status(400).json({ error: metaErr });
     return;
@@ -127,9 +121,7 @@ router.post('/', requireAuth, requireRole('member'), (req: AuthRequest, res) => 
   const whatsapp = normalizePhone(b.whatsapp) ?? phone;
 
   if (whatsapp) {
-    const dup = db
-      .prepare('SELECT id, name, code FROM clients WHERE whatsapp = ? AND archived = 0')
-      .get(whatsapp) as any;
+    const dup = await db.get<any>('SELECT id, name, code FROM clients WHERE whatsapp = ? AND archived = 0', whatsapp);
     if (dup) {
       res.status(409).json({ error: `Duplicate WhatsApp number: ${dup.name} (${dup.code})` });
       return;
@@ -139,40 +131,38 @@ router.post('/', requireAuth, requireRole('member'), (req: AuthRequest, res) => 
   const statusId = Number(b.status_id || 1);
   const customDataJson =
     typeof b.custom_data === 'string' ? b.custom_data : JSON.stringify(b.custom_data || {});
-  const result = db
-    .prepare(
-      `INSERT INTO clients (
-        name, business_name, contact_person, phone, whatsapp, email, address, city,
-        source, category, service_required, status_id, assigned_to, last_contact_date,
-        next_followup_date, notes, deal_value, expected_close_date, probability, lost_reason, custom_data
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    )
-    .run(
-      String(b.name).trim(),
-      b.business_name || null,
-      b.contact_person || null,
-      phone,
-      whatsapp,
-      b.email || null,
-      b.address || null,
-      b.city || null,
-      b.source || 'Other',
-      b.category || null,
-      b.service_required || null,
-      statusId,
-      b.assigned_to ? Number(b.assigned_to) : req.user?.id || null,
-      b.last_contact_date || null,
-      b.next_followup_date || null,
-      b.notes || null,
-      Math.max(0, Math.round(Number(b.deal_value || 0))),
-      b.expected_close_date || null,
-      b.probability !== undefined && b.probability !== '' ? Math.min(100, Math.max(0, Number(b.probability))) : 20,
-      b.lost_reason || null,
-      customDataJson
-    );
+  const result = await db.run(
+    `INSERT INTO clients (
+      name, business_name, contact_person, phone, whatsapp, email, address, city,
+      source, category, service_required, status_id, assigned_to, last_contact_date,
+      next_followup_date, notes, deal_value, expected_close_date, probability, lost_reason, custom_data
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    String(b.name).trim(),
+    b.business_name || null,
+    b.contact_person || null,
+    phone,
+    whatsapp,
+    b.email || null,
+    b.address || null,
+    b.city || null,
+    b.source || 'Other',
+    b.category || null,
+    b.service_required || null,
+    statusId,
+    b.assigned_to ? Number(b.assigned_to) : req.user?.id || null,
+    b.last_contact_date || null,
+    b.next_followup_date || null,
+    b.notes || null,
+    Math.max(0, Math.round(Number(b.deal_value || 0))),
+    b.expected_close_date || null,
+    b.probability !== undefined && b.probability !== '' ? Math.min(100, Math.max(0, Number(b.probability))) : 20,
+    b.lost_reason || null,
+    customDataJson
+  );
 
-  const clientId = Number(result.lastInsertRowid);
-  db.prepare('INSERT INTO activities (client_id, type, text, created_by) VALUES (?, ?, ?, ?)').run(
+  const clientId = result.lastInsertRowid;
+  await db.run(
+    'INSERT INTO activities (client_id, type, text, created_by) VALUES (?, ?, ?, ?)',
     clientId,
     'New Client Added',
     `Added ${b.name} (${b.source || 'Other'})`,
@@ -180,7 +170,8 @@ router.post('/', requireAuth, requireRole('member'), (req: AuthRequest, res) => 
   );
 
   if (b.next_followup_date) {
-    db.prepare('INSERT INTO followups (client_id, due_date, priority, next_action) VALUES (?, ?, ?, ?)').run(
+    await db.run(
+      'INSERT INTO followups (client_id, due_date, priority, next_action) VALUES (?, ?, ?, ?)',
       clientId,
       b.next_followup_date,
       'Medium',
@@ -188,24 +179,25 @@ router.post('/', requireAuth, requireRole('member'), (req: AuthRequest, res) => 
     );
   }
 
-  runWorkflowsForEvent('lead_created', { clientId, userId: req.user?.id || null });
+  await runWorkflowsForEvent('lead_created', { clientId, userId: req.user?.id || null });
 
-  const created = db
-    .prepare('SELECT c.*, s.name AS status_name FROM clients c JOIN statuses s ON s.id = c.status_id WHERE c.id = ?')
-    .get(clientId);
+  const created = await db.get(
+    'SELECT c.*, s.name AS status_name FROM clients c JOIN statuses s ON s.id = c.status_id WHERE c.id = ?',
+    clientId
+  );
   res.status(201).json({ client: created });
 });
 
-router.patch('/:id', requireAuth, requireRole('member'), (req: AuthRequest, res) => {
+router.patch('/:id', requireAuth, requireRole('member'), async (req: AuthRequest, res) => {
   const id = String(req.params.id);
-  const existing = db.prepare('SELECT * FROM clients WHERE id = ?').get(id) as any;
+  const existing = await db.get<any>('SELECT * FROM clients WHERE id = ?', id);
   if (!existing) {
     res.status(404).json({ error: 'Client not found' });
     return;
   }
 
   const b = req.body || {};
-  const metaErr = validateRecordAgainstMetadata('clients', b, true);
+  const metaErr = await validateRecordAgainstMetadata('clients', b, true);
   if (metaErr) {
     res.status(400).json({ error: metaErr });
     return;
@@ -220,15 +212,14 @@ router.patch('/:id', requireAuth, requireRole('member'), (req: AuthRequest, res)
         : JSON.stringify(b.custom_data || {})
       : existing.custom_data || '{}';
 
-  db.prepare(
+  await db.run(
     `UPDATE clients SET
       name = ?, business_name = ?, contact_person = ?, phone = ?, whatsapp = ?,
       email = ?, address = ?, city = ?, source = ?, category = ?, service_required = ?,
       status_id = ?, assigned_to = ?, last_contact_date = ?, next_followup_date = ?,
       notes = ?, archived = ?, deal_value = ?, expected_close_date = ?, probability = ?,
       lost_reason = ?, custom_data = ?
-     WHERE id = ?`
-  ).run(
+     WHERE id = ?`,
     b.name ?? existing.name,
     b.business_name !== undefined ? b.business_name || null : existing.business_name,
     b.contact_person !== undefined ? b.contact_person || null : existing.contact_person,
@@ -255,16 +246,17 @@ router.patch('/:id', requireAuth, requireRole('member'), (req: AuthRequest, res)
   );
 
   if (nextStatusId !== existing.status_id) {
-    const oldSt = db.prepare('SELECT name FROM statuses WHERE id = ?').get(existing.status_id) as any;
-    const st = db.prepare('SELECT name FROM statuses WHERE id = ?').get(nextStatusId) as any;
+    const oldSt = await db.get<any>('SELECT name FROM statuses WHERE id = ?', existing.status_id);
+    const st = await db.get<any>('SELECT name FROM statuses WHERE id = ?', nextStatusId);
     const reasonSuffix = b.lost_reason ? ` (Reason: ${b.lost_reason})` : '';
-    db.prepare('INSERT INTO activities (client_id, type, text, created_by) VALUES (?, ?, ?, ?)').run(
+    await db.run(
+      'INSERT INTO activities (client_id, type, text, created_by) VALUES (?, ?, ?, ?)',
       Number(id),
       'Status Changed',
       `Status changed from ${oldSt?.name || existing.status_id} to ${st?.name || nextStatusId}${reasonSuffix}`,
       req.user?.id || null
     );
-    runWorkflowsForEvent('status_changed', {
+    await runWorkflowsForEvent('status_changed', {
       clientId: Number(id),
       toStatusName: st?.name || '',
       userId: req.user?.id || null,
@@ -274,7 +266,7 @@ router.patch('/:id', requireAuth, requireRole('member'), (req: AuthRequest, res)
   res.json({ ok: true });
 });
 
-router.post('/bulk-update', requireAuth, requireRole('member'), (req: AuthRequest, res) => {
+router.post('/bulk-update', requireAuth, requireRole('member'), async (req: AuthRequest, res) => {
   const { ids, status_id, archived } = req.body || {};
   if (!Array.isArray(ids) || ids.length === 0) {
     res.status(400).json({ error: 'ids array is required' });
@@ -282,38 +274,39 @@ router.post('/bulk-update', requireAuth, requireRole('member'), (req: AuthReques
   }
   for (const id of ids) {
     if (status_id !== undefined) {
-      db.prepare('UPDATE clients SET status_id = ? WHERE id = ?').run(Number(status_id), id);
+      await db.run('UPDATE clients SET status_id = ? WHERE id = ?', Number(status_id), id);
     }
     if (archived !== undefined) {
-      db.prepare('UPDATE clients SET archived = ? WHERE id = ?').run(archived ? 1 : 0, id);
+      await db.run('UPDATE clients SET archived = ? WHERE id = ?', archived ? 1 : 0, id);
     }
   }
   res.json({ ok: true, updated: ids.length });
 });
 
-router.post('/:id/activities', requireAuth, requireRole('member'), (req: AuthRequest, res) => {
+router.post('/:id/activities', requireAuth, requireRole('member'), async (req: AuthRequest, res) => {
   const id = String(req.params.id);
   const { type, text } = req.body || {};
   if (!text) {
     res.status(400).json({ error: 'Activity text is required' });
     return;
   }
-  db.prepare('INSERT INTO activities (client_id, type, text, created_by) VALUES (?, ?, ?, ?)').run(
+  await db.run(
+    'INSERT INTO activities (client_id, type, text, created_by) VALUES (?, ?, ?, ?)',
     Number(id),
     type || 'Note',
     text,
     req.user?.id || null
   );
-  db.prepare("UPDATE clients SET last_contact_date = date('now') WHERE id = ?").run(id);
+  await db.run("UPDATE clients SET last_contact_date = date('now') WHERE id = ?", id);
   res.status(201).json({ ok: true });
 });
 
-router.delete('/:id', requireAuth, requireRole('manager'), (req, res) => {
+router.delete('/:id', requireAuth, requireRole('manager'), async (req, res) => {
   const id = String(req.params.id);
   try {
-    db.prepare('DELETE FROM clients WHERE id = ?').run(id);
+    await db.run('DELETE FROM clients WHERE id = ?', id);
     res.json({ ok: true });
-  } catch (err: any) {
+  } catch {
     res.status(409).json({ error: 'Cannot delete client with existing projects (archive instead).' });
   }
 });
