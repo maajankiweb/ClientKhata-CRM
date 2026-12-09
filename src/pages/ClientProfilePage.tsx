@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, MessageCircle, Edit, Phone, Mail, MapPin, Plus, FileText, IndianRupee, LifeBuoy } from 'lucide-react';
+import { ArrowLeft, MessageCircle, Edit, Trash2, Phone, Mail, MapPin, Plus, FileText, IndianRupee, LifeBuoy } from 'lucide-react';
 import { api } from '../lib/api';
 import { formatDate, formatINR, statusColor } from '../lib/format';
+import { useFeedback } from '../context/FeedbackContext';
 import type { Client } from '../types';
 
 interface ClientProfilePageProps {
@@ -13,6 +14,7 @@ interface ClientProfilePageProps {
 }
 
 export function ClientProfilePage({ clientId, onBack, onEdit, onOpenWhatsApp, refreshKey }: ClientProfilePageProps) {
+  const { toast } = useFeedback();
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [noteText, setNoteText] = useState('');
@@ -54,6 +56,18 @@ export function ClientProfilePage({ clientId, onBack, onEdit, onOpenWhatsApp, re
     load();
   };
 
+  const handleDeleteProfile = async () => {
+    if (!data?.client) return;
+    if (!confirm(`Delete "${data.client.name}" (${data.client.code}) permanently?`)) return;
+    try {
+      await api(`/api/clients/${data.client.id}`, { method: 'DELETE' });
+      toast('Client deleted', 'info');
+      onBack();
+    } catch (err: any) {
+      toast(err.message || 'Failed to delete client', 'error');
+    }
+  };
+
   if (loading) return <div className="py-16 text-center text-sm text-slate-400">Loading client profile...</div>;
   if (!data?.client) return <div className="py-16 text-center text-sm text-rose-500">Client not found.</div>;
 
@@ -81,16 +95,19 @@ export function ClientProfilePage({ clientId, onBack, onEdit, onOpenWhatsApp, re
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             disabled={!c.whatsapp && !c.phone}
             onClick={() => onOpenWhatsApp(c)}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-40"
+            className="touch-target flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-40"
           >
             <MessageCircle className="w-4 h-4" /> WhatsApp Message
           </button>
-          <button onClick={() => onEdit(c)} className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium cursor-pointer">
+          <button onClick={() => onEdit(c)} className="touch-target flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium cursor-pointer">
             <Edit className="w-4 h-4" /> Edit Profile
+          </button>
+          <button onClick={handleDeleteProfile} className="touch-target flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-rose-200 dark:border-rose-800 text-rose-600 bg-white dark:bg-slate-900 text-xs font-medium cursor-pointer">
+            <Trash2 className="w-4 h-4" /> Delete
           </button>
         </div>
       </div>

@@ -182,6 +182,7 @@ function AppContent() {
         <LeadsPage
           onOpenProfile={(id) => navigate('client-profile', id)}
           onAddLead={openAddClient}
+          onEditLead={openEditClient}
           onOpenWhatsApp={openWhatsApp}
           refreshKey={refreshKey}
         />

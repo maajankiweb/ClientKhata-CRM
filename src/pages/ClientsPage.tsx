@@ -325,6 +325,14 @@ export function ClientsPage({ onOpenProfile, onAddClient, onEditClient, onOpenWh
                   >
                     <Edit className="w-4 h-4" /> Edit
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDelete(c)}
+                    aria-label="Delete client"
+                    className="touch-target px-3 py-2 rounded-xl border border-rose-200 dark:border-rose-800 text-rose-600 text-xs font-medium cursor-pointer flex items-center gap-1"
+                  >
+                    <Trash2 className="w-4 h-4" /> Delete
+                  </button>
                 </div>
               </div>
             );

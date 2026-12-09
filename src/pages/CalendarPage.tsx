@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Calendar as CalendarIcon, CheckCircle2, ExternalLink, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Calendar as CalendarIcon, CheckCircle2, ExternalLink, Download, Link2 } from 'lucide-react';
 import { api } from '../lib/api';
 import { formatDate, formatINR, statusColor } from '../lib/format';
+import { useFeedback } from '../context/FeedbackContext';
+import { BottomSheet } from '../components/MobileUI';
 import type { CalendarEvent } from '../types';
 import type { NavKey } from '../components/Layout';
 
@@ -30,6 +32,11 @@ const KIND_STYLE: Record<CalendarEvent['kind'], { label: string; pill: string; d
     pill: 'bg-violet-50 text-violet-800 border-violet-200 dark:bg-violet-950/50 dark:text-violet-300 dark:border-violet-800',
     dot: 'bg-violet-500',
   },
+  google: {
+    label: 'Google Calendar',
+    pill: 'bg-sky-50 text-sky-800 border-sky-200 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-800',
+    dot: 'bg-sky-500',
+  },
 };
 
 function toIsoDate(d: Date): string {
@@ -39,7 +46,32 @@ function toIsoDate(d: Date): string {
   return `${y}-${m}-${day}`;
 }
 
+function buildGoogleCalendarTemplateUrl(ev: CalendarEvent): string {
+  const cleanDate = (ev.date || new Date().toISOString().slice(0, 10)).replace(/-/g, '').slice(0, 8);
+  const nextDayDate = (() => {
+    const base = new Date(`${ev.date?.slice(0, 10) || new Date().toISOString().slice(0, 10)}T00:00:00`);
+    base.setDate(base.getDate() + 1);
+    return toIsoDate(base).replace(/-/g, '');
+  })();
+
+  let dates = `${cleanDate}/${nextDayDate}`;
+  if (ev.time && /^\d{2}:\d{2}/.test(ev.time)) {
+    const hhmm = ev.time.replace(':', '').slice(0, 4);
+    const endHour = String((Number(hhmm.slice(0, 2)) + 1) % 24).padStart(2, '0');
+    dates = `${cleanDate}T${hhmm}00/${cleanDate}T${endHour}${hhmm.slice(2, 4)}00`;
+  }
+
+  const params = new URLSearchParams({
+    action: 'TEMPLATE',
+    text: ev.title,
+    dates,
+    details: `${ev.subtitle}${ev.status ? ` (Status: ${ev.status})` : ''} — ClientKhata CRM`,
+  });
+  return `https://calendar.google.com/calendar/render?${params.toString()}`;
+}
+
 export function CalendarPage({ onNavigate }: CalendarPageProps) {
+  const { toast } = useFeedback();
   const [view, setView] = useState<'agenda' | 'month' | 'week' | 'day'>(() =>
     typeof window !== 'undefined' && window.innerWidth < 768 ? 'agenda' : 'month'
   );
@@ -51,8 +83,16 @@ export function CalendarPage({ onNavigate }: CalendarPageProps) {
     meeting: true,
     project: true,
     task: true,
+    google: true,
   });
   const [selectedEvent, setSelectedEvent] = useState<CalendarEvent | null>(null);
+
+  // Google Calendar sync modal state
+  const [googleOpen, setGoogleOpen] = useState(false);
+  const [icsUrl, setIcsUrl] = useState('');
+  const [importedCount, setImportedCount] = useState(0);
+  const [icsFileText, setIcsFileText] = useState<string | undefined>(undefined);
+  const [savingGoogle, setSavingGoogle] = useState(false);
 
   const range = useMemo(() => {
     const d = new Date(cursor);
@@ -88,6 +128,51 @@ export function CalendarPage({ onNavigate }: CalendarPageProps) {
     load();
   }, [range.start, range.end]);
 
+  const openGoogleModal = async () => {
+    setGoogleOpen(true);
+    setIcsFileText(undefined);
+    try {
+      const cfg = await api<{ icsUrl: string; importedCount: number }>('/api/calendar/google-config');
+      setIcsUrl(cfg.icsUrl || '');
+      setImportedCount(cfg.importedCount || 0);
+    } catch {
+      // ignore
+    }
+  };
+
+  const saveGoogleConfig = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingGoogle(true);
+    try {
+      await api('/api/calendar/google-config', {
+        method: 'PUT',
+        body: JSON.stringify({
+          icsUrl: icsUrl.trim(),
+          ...(icsFileText !== undefined ? { icsText: icsFileText } : {}),
+        }),
+      });
+      toast('Google Calendar sync updated');
+      setGoogleOpen(false);
+      load();
+    } catch (err: any) {
+      toast(err.message || 'Failed to save Google Calendar settings', 'error');
+    } finally {
+      setSavingGoogle(false);
+    }
+  };
+
+  const disconnectGoogle = async () => {
+    await api('/api/calendar/google-config', {
+      method: 'PUT',
+      body: JSON.stringify({ icsUrl: '', icsText: '' }),
+    });
+    setIcsUrl('');
+    setImportedCount(0);
+    toast('Google Calendar disconnected', 'info');
+    setGoogleOpen(false);
+    load();
+  };
+
   const days = useMemo(() => {
     const list: Date[] = [];
     const cur = new Date(range.start + 'T00:00:00');
@@ -122,12 +207,14 @@ export function CalendarPage({ onNavigate }: CalendarPageProps) {
   const markFollowupDone = async (id: number) => {
     await api(`/api/followups/${id}`, { method: 'PATCH', body: JSON.stringify({ status: 'completed' }) });
     setSelectedEvent(null);
+    toast('Follow-up completed');
     load();
   };
 
   const markTaskDone = async (id: number) => {
     await api(`/api/tasks/${id}`, { method: 'PATCH', body: JSON.stringify({ status: 'Done' }) });
     setSelectedEvent(null);
+    toast('Task completed');
     load();
   };
 
@@ -144,19 +231,36 @@ export function CalendarPage({ onNavigate }: CalendarPageProps) {
     <div className="space-y-5">
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Calendar</h1>
-          <p className="text-sm text-slate-500">Follow-ups, meetings, project deadlines, and tasks in one schedule.</p>
+          <h1 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white">Calendar & Google Calendar</h1>
+          <p className="text-xs sm:text-sm text-slate-500">
+            Follow-ups, meetings, project deadlines, tasks, and optional Google Calendar events in one schedule.
+          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={openGoogleModal}
+            className="touch-target flex items-center gap-1.5 px-3 py-2 rounded-xl border border-sky-200 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 text-xs font-semibold cursor-pointer"
+          >
+            <Link2 className="w-3.5 h-3.5" /> Google Calendar
+          </button>
+
+          <a
+            href="/api/calendar/ics"
+            className="touch-target flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium"
+          >
+            <Download className="w-3.5 h-3.5" /> Export .ics
+          </a>
+
           <div className="flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs">
-            <button onClick={() => shift(-1)} className="p-1 hover:bg-slate-100 dark:hover:bg-slate-800 rounded cursor-pointer">
+            <button onClick={() => shift(-1)} aria-label="Previous period" className="p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 rounded cursor-pointer">
               <ChevronLeft className="w-4 h-4" />
             </button>
             <button onClick={() => setCursor(new Date())} className="px-2 py-1 font-medium hover:text-indigo-600 cursor-pointer">
               Today
             </button>
-            <button onClick={() => shift(1)} className="p-1 hover:bg-slate-100 dark:hover:bg-slate-800 rounded cursor-pointer">
+            <button onClick={() => shift(1)} aria-label="Next period" className="p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 rounded cursor-pointer">
               <ChevronRight className="w-4 h-4" />
             </button>
           </div>
@@ -323,19 +427,19 @@ export function CalendarPage({ onNavigate }: CalendarPageProps) {
       )}
 
       {/* Event Detail Modal */}
-      {selectedEvent && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
-          <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 space-y-4 text-xs">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold border mb-2 ${KIND_STYLE[selectedEvent.kind].pill}`}>
-                  {KIND_STYLE[selectedEvent.kind].label}
-                </span>
-                <h3 className="text-base font-semibold">{selectedEvent.title}</h3>
-                <p className="text-slate-500 mt-0.5">{formatDate(selectedEvent.date)} {selectedEvent.time ? `• ${selectedEvent.time}` : ''}</p>
-              </div>
-              <button onClick={() => setSelectedEvent(null)} className="p-1 cursor-pointer"><X className="w-4 h-4" /></button>
-            </div>
+      <BottomSheet
+        open={Boolean(selectedEvent)}
+        onClose={() => setSelectedEvent(null)}
+        title={selectedEvent?.title || 'Event'}
+        subtitle={
+          selectedEvent ? `${formatDate(selectedEvent.date)}${selectedEvent.time ? ` • ${selectedEvent.time}` : ''}` : undefined
+        }
+      >
+        {selectedEvent && (
+          <div className="space-y-4 text-xs">
+            <span className={`inline-block px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${KIND_STYLE[selectedEvent.kind].pill}`}>
+              {KIND_STYLE[selectedEvent.kind].label}
+            </span>
 
             <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 space-y-1.5">
               <div><span className="text-slate-400">Details:</span> {selectedEvent.subtitle}</div>
@@ -359,7 +463,17 @@ export function CalendarPage({ onNavigate }: CalendarPageProps) {
               )}
             </div>
 
-            <div className="flex flex-wrap justify-end gap-2 pt-2">
+            <div className="flex flex-wrap gap-2">
+              {selectedEvent.kind !== 'google' && (
+                <a
+                  href={buildGoogleCalendarTemplateUrl(selectedEvent)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="touch-target inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-sky-200 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 font-semibold"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" /> Add to Google Calendar
+                </a>
+              )}
               {selectedEvent.client_id && (
                 <button
                   onClick={() => {
@@ -367,7 +481,7 @@ export function CalendarPage({ onNavigate }: CalendarPageProps) {
                     setSelectedEvent(null);
                     onNavigate('client-profile', cid);
                   }}
-                  className="flex items-center gap-1 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 font-medium cursor-pointer"
+                  className="touch-target flex items-center gap-1 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-medium cursor-pointer"
                 >
                   <ExternalLink className="w-3.5 h-3.5" /> Open Client
                 </button>
@@ -375,7 +489,7 @@ export function CalendarPage({ onNavigate }: CalendarPageProps) {
               {selectedEvent.kind === 'followup' && selectedEvent.status === 'pending' && (
                 <button
                   onClick={() => markFollowupDone(selectedEvent.rawId)}
-                  className="flex items-center gap-1 px-3 py-2 rounded-lg bg-emerald-600 text-white font-semibold cursor-pointer"
+                  className="touch-target flex items-center gap-1 px-3 py-2 rounded-xl bg-emerald-600 text-white font-semibold cursor-pointer"
                 >
                   <CheckCircle2 className="w-3.5 h-3.5" /> Mark Done
                 </button>
@@ -383,7 +497,7 @@ export function CalendarPage({ onNavigate }: CalendarPageProps) {
               {selectedEvent.kind === 'task' && selectedEvent.status !== 'Done' && (
                 <button
                   onClick={() => markTaskDone(selectedEvent.rawId)}
-                  className="flex items-center gap-1 px-3 py-2 rounded-lg bg-emerald-600 text-white font-semibold cursor-pointer"
+                  className="touch-target flex items-center gap-1 px-3 py-2 rounded-xl bg-emerald-600 text-white font-semibold cursor-pointer"
                 >
                   <CheckCircle2 className="w-3.5 h-3.5" /> Complete Task
                 </button>
@@ -394,15 +508,94 @@ export function CalendarPage({ onNavigate }: CalendarPageProps) {
                     setSelectedEvent(null);
                     onNavigate('projects');
                   }}
-                  className="px-3 py-2 rounded-lg bg-indigo-600 text-white font-semibold cursor-pointer"
+                  className="touch-target px-3 py-2 rounded-xl bg-indigo-600 text-white font-semibold cursor-pointer"
                 >
                   Open Projects
                 </button>
               )}
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </BottomSheet>
+
+      {/* Google Calendar Integration BottomSheet */}
+      <BottomSheet
+        open={googleOpen}
+        fullScreenMobile
+        onClose={() => setGoogleOpen(false)}
+        title="Google Calendar Integration"
+        subtitle="Sync events or export your CRM schedule"
+        footer={
+          <div className="flex gap-2">
+            {(icsUrl || importedCount > 0) && (
+              <button
+                type="button"
+                onClick={disconnectGoogle}
+                className="touch-target px-3 py-2.5 rounded-xl border border-rose-200 dark:border-rose-800 text-rose-600 text-xs font-semibold cursor-pointer"
+              >
+                Disconnect
+              </button>
+            )}
+            <button type="button" onClick={() => setGoogleOpen(false)} className="touch-target flex-1 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-sm cursor-pointer">
+              Cancel
+            </button>
+            <button type="submit" form="google-cal-form" disabled={savingGoogle} className="touch-target flex-1 py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-semibold cursor-pointer disabled:opacity-50">
+              {savingGoogle ? 'Saving...' : 'Save Sync'}
+            </button>
+          </div>
+        }
+      >
+        <form id="google-cal-form" onSubmit={saveGoogleConfig} className="space-y-5 text-xs">
+          <div className="p-3.5 rounded-2xl bg-sky-50 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-800 space-y-2">
+            <div className="font-bold text-sky-900 dark:text-sky-200">Option 1 — Add CRM Events to Google Calendar</div>
+            <p className="text-slate-600 dark:text-slate-300">
+              Click any follow-up, meeting, task, or project deadline and press <strong>Add to Google Calendar</strong>, or download an <code className="font-mono">.ics</code> file to import into Google Calendar.
+            </p>
+            <a
+              href="/api/calendar/ics"
+              className="touch-target inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-600 text-white font-semibold"
+            >
+              <Download className="w-3.5 h-3.5" /> Download CRM Schedule (.ics)
+            </a>
+          </div>
+
+          <div className="space-y-2">
+            <label className="block font-bold text-slate-800 dark:text-slate-200">
+              Option 2 — Sync Your Google Calendar Into ClientKhata (iCal Secret URL)
+            </label>
+            <p className="text-slate-500">
+              In Google Calendar → Settings → Select your calendar → Integrate calendar → copy <strong>Secret address in iCal format</strong> (`https://calendar.google.com/calendar/ical/.../basic.ics`).
+            </p>
+            <input
+              type="url"
+              placeholder="https://calendar.google.com/calendar/ical/.../basic.ics"
+              value={icsUrl}
+              onChange={(e) => setIcsUrl(e.target.value)}
+              className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm"
+            />
+          </div>
+
+          <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+            <label className="block font-bold text-slate-800 dark:text-slate-200">
+              Option 3 — Offline .ics Import from Google Calendar
+            </label>
+            <p className="text-slate-500">
+              Upload a <code className="font-mono">.ics</code> file exported from Google Calendar (works completely offline without external network calls).
+              {importedCount > 0 && <span className="ml-1 font-semibold text-emerald-600">({importedCount} imported events active)</span>}
+            </p>
+            <input
+              type="file"
+              accept=".ics,text/calendar"
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                if (!file) return;
+                setIcsFileText(await file.text());
+              }}
+              className="w-full"
+            />
+          </div>
+        </form>
+      </BottomSheet>
     </div>
   );
 }

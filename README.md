@@ -17,8 +17,8 @@
 
 ## Features
 
-- **Client & Lead Pipeline (Kanban + Deals):** Full client directory, auto-generated IDs (`C-001`, `D-001`), drag-and-drop Kanban pipeline across stages (`statuses` table) with deal value, win probability, expected close date, lost reason tracking, stage totals, and automatic `"Status Changed"` activity logging.
-- **Calendar & Tasks:** Month/Week/Day calendar color-coding follow-ups, meetings, project deadlines, and tasks with click-to-open details; full Tasks module (`T-001`) with "My Tasks" and overdue task widgets on the dashboard.
+- **Client & Lead Pipeline (Kanban + Deals):** Full client directory, auto-generated IDs (`C-001`, `D-001`), drag-and-drop Kanban pipeline across stages (`statuses` table) with Edit & Delete controls on every lead/deal card, deal value, win probability, expected close date, lost reason tracking, stage totals, and automatic `"Status Changed"` activity logging.
+- **Calendar, Google Calendar & Tasks:** Month/Week/Day/Agenda calendar color-coding follow-ups, meetings, project deadlines, tasks, and optional Google Calendar events (1-click **Add to Google Calendar**, `.ics` export/upload, or private iCal URL sync) with click-to-open details; full Tasks module (`T-001`) with "My Tasks" and overdue task widgets on the dashboard.
 - **JSON Metadata Schema Engine:** Clients, Projects, Deals, Tasks, and Invoices are described in `metadata/entities.json` with SQLite overrides so admins can rename field labels and add custom fields in Settings without code changes.
 - **Follow-up Management & Personal Visits:** Daily/overdue follow-up queues, priority tags, and offline meeting/visit logs that automatically schedule the next follow-up task.
 - **WhatsApp Click-to-Chat Templates:** Dynamic message templates (`{{Client Name}}`, `{{Company Name}}`, `{{Service Name}}`, `{{Follow-up Date}}`, `{{Pending Amount}}`) that open `wa.me` links with one click and log communication history honestly (`link_opened` status unless synced via an API webhook).

@@ -2,6 +2,13 @@
 
 All notable changes to **ClientKhata** will be documented in this file.
 
+## [2.1.1] - Lead Edit/Delete Actions, Deals Guide, Google Calendar Sync & GitHub Navbar
+
+### Added
+- **Lead Edit & Delete Everywhere (`src/pages/LeadsPage.tsx`, `src/pages/ClientsPage.tsx`, `src/pages/ClientProfilePage.tsx`)**: Added Edit and Delete controls to every lead card (Kanban and Cards views), mobile client cards, and client profile header, plus a step-by-step **How Deals Work** guide inside Deals mode.
+- **Google Calendar Integration (`server/routes/calendar.ts`, `src/pages/CalendarPage.tsx`)**: Added 1-click **Add to Google Calendar** links on events, `/api/calendar/ics` export for Google Calendar import, optional Google Calendar private iCal URL sync, and offline `.ics` file upload.
+- **Landing Page Navbar GitHub Link (`src/pages/LandingPage.tsx`)**: Replaced the navbar `Get Started` button with a direct **GitHub** repository link (`https://github.com/maajankiweb/ClientKhata-CRM`).
+
 ## [2.1.0] - Mobile-First Responsive UI, Installable PWA, Phone Security & Capacitor
 
 ### Added

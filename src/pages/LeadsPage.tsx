@@ -12,22 +12,27 @@ import {
   Edit,
   Trash2,
   Phone,
+  HelpCircle,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { formatDate, formatINR, statusColor } from '../lib/format';
 import { parseCustomData, useMetadata } from '../context/MetadataContext';
+import { useFeedback } from '../context/FeedbackContext';
 import { MetadataCustomFields } from '../components/MetadataCustomFields';
+import { BottomSheet } from '../components/MobileUI';
 import type { Client, Deal, StatusItem, User } from '../types';
 
 interface LeadsPageProps {
   onOpenProfile: (id: number) => void;
   onAddLead: () => void;
+  onEditLead: (client: Client) => void;
   onOpenWhatsApp: (client: Client) => void;
   refreshKey: number;
 }
 
-export function LeadsPage({ onOpenProfile, onAddLead, onOpenWhatsApp, refreshKey }: LeadsPageProps) {
+export function LeadsPage({ onOpenProfile, onAddLead, onEditLead, onOpenWhatsApp, refreshKey }: LeadsPageProps) {
   const { getFieldLabel, getCustomFields } = useMetadata();
+  const { toast } = useFeedback();
   const [clients, setClients] = useState<Client[]>([]);
   const [deals, setDeals] = useState<Deal[]>([]);
   const [statuses, setStatuses] = useState<StatusItem[]>([]);
@@ -35,6 +40,7 @@ export function LeadsPage({ onOpenProfile, onAddLead, onOpenWhatsApp, refreshKey
   const [loading, setLoading] = useState(true);
   const [mode, setMode] = useState<'leads-kanban' | 'deals-kanban' | 'cards'>('leads-kanban');
   const [activeStatusId, setActiveStatusId] = useState<number | 'All'>('All');
+  const [showDealsGuide, setShowDealsGuide] = useState(false);
 
   // Drag state
   const [draggedId, setDraggedId] = useState<number | null>(null);
@@ -180,7 +186,21 @@ export function LeadsPage({ onOpenProfile, onAddLead, onOpenWhatsApp, refreshKey
   const deleteDeal = async (id: number) => {
     if (!confirm('Delete this deal?')) return;
     await api(`/api/deals/${id}`, { method: 'DELETE' });
+    toast('Deal deleted', 'info');
     load();
+  };
+
+  const deleteLead = async (client: Client) => {
+    if (!confirm(`Delete "${client.name}" (${client.code}) permanently? This also removes linked follow-ups and deals.`)) {
+      return;
+    }
+    try {
+      await api(`/api/clients/${client.id}`, { method: 'DELETE' });
+      toast('Lead deleted', 'info');
+      load();
+    } catch (err: any) {
+      toast(err.message || 'Failed to delete lead', 'error');
+    }
   };
 
   const pipelineSummary = useMemo(() => {
@@ -357,42 +377,68 @@ export function LeadsPage({ onOpenProfile, onAddLead, onOpenWhatsApp, refreshKey
                           )}
                         </div>
 
-                        <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+                        <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
                           <select
                             aria-label="Move to stage"
                             value={c.status_id}
                             onChange={(e) => moveLeadStage(c.id, Number(e.target.value))}
-                            className="flex-1 min-w-0 min-h-[38px] px-2 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
+                            className="w-full min-h-[38px] px-2 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
                           >
                             {statuses.map((opt) => (
                               <option key={opt.id} value={opt.id}>Move to: {opt.name}</option>
                             ))}
                           </select>
-                          {(c.phone || c.whatsapp) && (
-                            <a
-                              href={`tel:${(c.phone || c.whatsapp || '').replace(/[^\d+]/g, '')}`}
-                              title="Call"
-                              className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 hover:bg-indigo-100 dark:bg-indigo-950/50"
-                            >
-                              <Phone className="w-3.5 h-3.5" />
-                            </a>
-                          )}
-                          {(c.whatsapp || c.phone) && (
-                            <button
-                              onClick={() => onOpenWhatsApp(c)}
-                              title="WhatsApp"
-                              className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 hover:bg-emerald-100 dark:bg-emerald-950/50 cursor-pointer"
-                            >
-                              <MessageCircle className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                          <button
-                            onClick={() => onOpenProfile(c.id)}
-                            title="Open Client"
-                            className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl bg-slate-100 dark:bg-slate-800 cursor-pointer"
-                          >
-                            <ArrowRight className="w-3.5 h-3.5" />
-                          </button>
+                          <div className="flex items-center justify-between gap-1.5">
+                            <div className="flex items-center gap-1.5">
+                              {(c.phone || c.whatsapp) && (
+                                <a
+                                  href={`tel:${(c.phone || c.whatsapp || '').replace(/[^\d+]/g, '')}`}
+                                  title="Call"
+                                  className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 hover:bg-indigo-100 dark:bg-indigo-950/50"
+                                >
+                                  <Phone className="w-3.5 h-3.5" />
+                                </a>
+                              )}
+                              {(c.whatsapp || c.phone) && (
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenWhatsApp(c)}
+                                  title="WhatsApp"
+                                  className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 hover:bg-emerald-100 dark:bg-emerald-950/50 cursor-pointer"
+                                >
+                                  <MessageCircle className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => onEditLead(c)}
+                                title="Edit Lead"
+                                aria-label={`Edit ${c.name}`}
+                                className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-indigo-600 cursor-pointer"
+                              >
+                                <Edit className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => deleteLead(c)}
+                                title="Delete Lead"
+                                aria-label={`Delete ${c.name}`}
+                                className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl bg-rose-50 dark:bg-rose-950/40 text-rose-600 hover:bg-rose-100 cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onOpenProfile(c.id)}
+                                title="Open Client"
+                                className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl bg-slate-100 dark:bg-slate-800 cursor-pointer"
+                              >
+                                <ArrowRight className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
                         </div>
                       </div>
                     ))
@@ -404,22 +450,45 @@ export function LeadsPage({ onOpenProfile, onAddLead, onOpenWhatsApp, refreshKey
           </div>
         </div>
       ) : mode === 'deals-kanban' ? (
-        deals.length === 0 ? (
-          <div className="p-12 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-center space-y-3">
+        <div className="space-y-4">
+          <div className="p-4 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800 text-xs space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="font-semibold text-indigo-900 dark:text-indigo-200 flex items-center gap-1.5">
+                <HelpCircle className="w-4 h-4 text-indigo-600" /> How Deals Work in ClientKhata
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowDealsGuide((v) => !v)}
+                className="text-indigo-600 dark:text-indigo-300 font-semibold hover:underline cursor-pointer"
+              >
+                {showDealsGuide ? 'Hide Guide' : 'Show Steps'}
+              </button>
+            </div>
+            {(showDealsGuide || deals.length === 0) && (
+              <ol className="list-decimal pl-4 space-y-1 text-slate-700 dark:text-slate-300">
+                <li><strong>First add a Lead/Client</strong> (+ Add New Lead) if the contact is not saved yet.</li>
+                <li><strong>Click &ldquo;Add Deal&rdquo;</strong> to track each separate service pitch or renewal (e.g. Website + SEO Retainer) under that Client with its Deal Value (₹), Win Probability %, and Expected Close Date.</li>
+                <li><strong>Move stages cleanly:</strong> Drag cards on desktop or select a stage dropdown on mobile; moving to Won/Lost records a closing reason without affecting other deals for the same client.</li>
+              </ol>
+            )}
+          </div>
+
+        {deals.length === 0 ? (
+          <div className="p-10 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-center space-y-3">
             <Briefcase className="w-8 h-8 text-indigo-500 mx-auto" />
             <div className="text-sm font-semibold">No separate deals created yet</div>
             <p className="text-xs text-slate-500 max-w-md mx-auto">
-              Create multi-opportunity deals linked to your clients to track deal value, win probability, expected close date, and lost reasons.
+              Use Deals when one client has multiple separate proposals or retainers you want to track individually in your pipeline.
             </p>
             <button
               onClick={openNewDeal}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold cursor-pointer"
+              className="touch-target inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold cursor-pointer"
             >
               <Plus className="w-4 h-4" /> Create First Deal
             </button>
           </div>
         ) : (
-          <div className="flex gap-3.5 overflow-x-auto pb-4">
+          <div className="flex gap-3.5 overflow-x-auto pb-4 snap-x snap-mandatory touch-pan-x">
             {statuses.map((st) => {
               const colDeals = deals.filter((d) => d.status_id === st.id);
               const stageTotal = colDeals.reduce((sum, d) => sum + Number(d.deal_value || 0), 0);
@@ -533,7 +602,8 @@ export function LeadsPage({ onOpenProfile, onAddLead, onOpenWhatsApp, refreshKey
               );
             })}
           </div>
-        )
+        )}
+        </div>
       ) : (
         <>
           <div className="flex flex-wrap gap-2">
@@ -586,22 +656,44 @@ export function LeadsPage({ onOpenProfile, onAddLead, onOpenWhatsApp, refreshKey
                     </div>
                   </div>
 
-                  <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+                  <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
                     <select
+                      aria-label="Move to stage"
                       value={c.status_id}
                       onChange={(e) => moveLeadStage(c.id, Number(e.target.value))}
-                      className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
+                      className="w-full min-h-[40px] px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
                     >
                       {statuses.map((st) => <option key={st.id} value={st.id}>{st.name}</option>)}
                     </select>
-                    {(c.whatsapp || c.phone) && (
-                      <button onClick={() => onOpenWhatsApp(c)} title="WhatsApp" className="p-2 rounded-lg bg-emerald-50 text-emerald-600 hover:bg-emerald-100 dark:bg-emerald-950/50 cursor-pointer">
-                        <MessageCircle className="w-4 h-4" />
-                      </button>
-                    )}
-                    <button onClick={() => onOpenProfile(c.id)} title="Open Profile" className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 cursor-pointer">
-                      <ArrowRight className="w-4 h-4" />
-                    </button>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        {(c.phone || c.whatsapp) && (
+                          <a
+                            href={`tel:${(c.phone || c.whatsapp || '').replace(/[^\d+]/g, '')}`}
+                            title="Call"
+                            className="touch-target px-2.5 py-1.5 rounded-xl bg-indigo-50 text-indigo-700 dark:bg-indigo-950/50 text-xs font-medium inline-flex items-center gap-1"
+                          >
+                            <Phone className="w-3.5 h-3.5" /> Call
+                          </a>
+                        )}
+                        {(c.whatsapp || c.phone) && (
+                          <button type="button" onClick={() => onOpenWhatsApp(c)} title="WhatsApp" className="touch-target p-2 rounded-xl bg-emerald-50 text-emerald-600 hover:bg-emerald-100 dark:bg-emerald-950/50 cursor-pointer flex items-center justify-center">
+                            <MessageCircle className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <button type="button" onClick={() => onEditLead(c)} title="Edit Lead" aria-label={`Edit ${c.name}`} className="touch-target p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 hover:text-indigo-600 cursor-pointer flex items-center justify-center">
+                          <Edit className="w-4 h-4" />
+                        </button>
+                        <button type="button" onClick={() => deleteLead(c)} title="Delete Lead" aria-label={`Delete ${c.name}`} className="touch-target p-2 rounded-xl bg-rose-50 dark:bg-rose-950/40 text-rose-600 hover:bg-rose-100 cursor-pointer flex items-center justify-center">
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                        <button type="button" onClick={() => onOpenProfile(c.id)} title="Open Profile" className="touch-target p-2 rounded-xl bg-slate-100 dark:bg-slate-800 cursor-pointer flex items-center justify-center">
+                          <ArrowRight className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
                   </div>
                 </div>
               ))}

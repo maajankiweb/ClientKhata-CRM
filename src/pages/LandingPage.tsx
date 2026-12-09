@@ -3,7 +3,9 @@ import {
   ArrowRight,
   ChevronDown,
   Database,
+  ExternalLink,
   FolderKanban,
+  Github,
   IndianRupee,
   Lock,
   Menu,
@@ -135,13 +137,14 @@ export function LandingPage({ onNavigate }: LandingPageProps) {
               >
                 Sign In
               </button>
-              <button
-                type="button"
-                onClick={() => onNavigate('/register')}
-                className="touch-target px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold shadow-sm cursor-pointer"
+              <a
+                href="https://github.com/maajankiweb/ClientKhata-CRM"
+                target="_blank"
+                rel="noreferrer"
+                className="touch-target inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-indigo-600 dark:hover:bg-indigo-700 text-white text-sm font-semibold shadow-sm"
               >
-                Get Started
-              </button>
+                <Github className="w-4 h-4" /> GitHub <ExternalLink className="w-3.5 h-3.5 opacity-80" />
+              </a>
             </div>
 
             <button
@@ -166,16 +169,15 @@ export function LandingPage({ onNavigate }: LandingPageProps) {
               {navLink('faq', 'FAQ')}
             </div>
             <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex flex-col gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setDrawerOpen(false);
-                  onNavigate('/register');
-                }}
-                className="touch-target w-full py-3 rounded-xl bg-indigo-600 text-white text-sm font-semibold cursor-pointer"
+              <a
+                href="https://github.com/maajankiweb/ClientKhata-CRM"
+                target="_blank"
+                rel="noreferrer"
+                onClick={() => setDrawerOpen(false)}
+                className="touch-target w-full py-3 rounded-xl bg-slate-900 dark:bg-indigo-600 text-white text-sm font-semibold flex items-center justify-center gap-2"
               >
-                Create Agency Workspace
-              </button>
+                <Github className="w-4 h-4" /> GitHub Repository <ExternalLink className="w-3.5 h-3.5" />
+              </a>
               <button
                 type="button"
                 onClick={() => {

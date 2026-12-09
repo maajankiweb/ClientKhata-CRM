@@ -151,7 +151,7 @@ export interface TaskItem {
 export interface CalendarEvent {
   id: string;
   rawId: number;
-  kind: 'followup' | 'meeting' | 'project' | 'task';
+  kind: 'followup' | 'meeting' | 'project' | 'task' | 'google';
   date: string;
   time: string;
   title: string;
