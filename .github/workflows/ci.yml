@@ -1,0 +1,40 @@
+name: CI & Privacy Guard
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  build-and-privacy-check:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Privacy guard (fail if client data or DBs are tracked)
+        run: |
+          LEAKS=$(git ls-files | grep -E '^(data/|backups/|uploads/|\.env(\.|$))|\.(db|db-wal|db-shm|sqlite|sqlite3|xlsx|xls|csv)$' | grep -v '^\.env\.example$' || true)
+          if [ -n "$LEAKS" ]; then
+            echo "ERROR: Tracked private/data files detected:"
+            echo "$LEAKS"
+            exit 1
+          fi
+          echo "Privacy guard passed: zero database, spreadsheet, or secret files tracked."
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Build frontend
+        run: npm run build
