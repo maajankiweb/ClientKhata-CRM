@@ -15,23 +15,23 @@ router.post('/import', requireAuth, requireRole('member'), upload.single('file')
     return;
   }
 
-  const summary = await importExcelBuffer(req.file.buffer, req.user!.agency_id);
+  const summary = await importExcelBuffer(req.file.buffer, req.user!.organization_id);
   res.json(summary);
 });
 
 router.get('/export/:type', requireAuth, async (req: AuthRequest, res) => {
   const { type } = req.params;
-  const agencyId = req.user!.agency_id;
+  const organizationId = req.user!.organization_id;
   const format = req.query.format === 'csv' ? 'csv' : 'xlsx';
   let rows: any[] = [];
-  const metadata = await getMergedEntityMetadata(agencyId);
+  const metadata = await getMergedEntityMetadata(organizationId);
 
   if (type === 'clients') {
     const raw = await db.all<any>(
       `SELECT c.*, s.name AS status_name
        FROM clients c JOIN statuses s ON s.id = c.status_id
-       WHERE c.archived = 0 AND c.agency_id = ? ORDER BY c.id DESC`,
-      agencyId
+       WHERE c.archived = 0 AND c.organization_id = ? ORDER BY c.id DESC`,
+      organizationId
     );
     const customFields = (metadata.clients?.fields || []).filter((f) => f.isCustom && f.exportable !== false);
     rows = raw.map((r) => {
@@ -52,9 +52,9 @@ router.get('/export/:type', requireAuth, async (req: AuthRequest, res) => {
       `SELECT p.*, c.name AS client_name, pf.received, pf.due, pf.payment_status
        FROM projects p JOIN clients c ON c.id = p.client_id
        LEFT JOIN v_project_finance pf ON pf.project_id = p.id
-       WHERE p.agency_id = ?
+       WHERE p.organization_id = ?
        ORDER BY p.id DESC`,
-      agencyId
+      organizationId
     );
     const customFields = (metadata.projects?.fields || []).filter((f) => f.isCustom && f.exportable !== false);
     rows = raw.map((r) => {
@@ -74,9 +74,9 @@ router.get('/export/:type', requireAuth, async (req: AuthRequest, res) => {
     rows = await db.all(
       `SELECT pay.*, p.name AS project_name, c.name AS client_name
        FROM payments pay JOIN projects p ON p.id = pay.project_id JOIN clients c ON c.id = p.client_id
-       WHERE pay.agency_id = ?
+       WHERE pay.organization_id = ?
        ORDER BY pay.id DESC`,
-      agencyId
+      organizationId
     );
   } else {
     res.status(400).json({ error: 'Invalid export type' });

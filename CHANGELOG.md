@@ -2,6 +2,13 @@
 
 All notable changes to **ClientKhata** will be documented in this file.
 
+## [2.2.0] - Unified Dual-Environment Storage & `organization_id` Isolation
+
+### Changed
+- **Standardized `organization_id` Multi-Tenant Isolation (`migrations/007_organizations_standardization.sql`, `server/migrations.ts`, `server/auth.ts`, `server/routes/*`)**: Migrated `agencies` / `agency_id` / `agency_settings` / `agency_metadata_overrides` cleanly to `organizations` / `organization_id` / `organization_settings` / `organization_metadata_overrides` without data loss. Updated HMAC session tokens (`{ uid, oid, exp }`), protected API queries, invoice numbering, search, dashboard metrics, reports, file downloads (`/data/files/*`), portable export/import, and public lead forms (`/lead-form?org=...`) to enforce strict `organization_id` isolation.
+- **Unified Dual-Environment Storage**: Local runs without `TURSO_DATABASE_URL` keep all records strictly in `data/crm.db` and `data/files/` (preserving any legacy Excel-imported records by assigning them only to the first local organization); Vercel/Turso deployments persist all registered organizations and document blobs in Turso (`libSQL`) using the exact same schema and migrations.
+- **Frontend Organization Workspace UI (`src/pages/LoginPage.tsx`, `src/pages/WorkflowsPage.tsx`, `src/components/Layout.tsx`, `src/pages/AdminPages.tsx`)**: Updated registration, workspace labels, page titles, and lead form embed snippets to `Organization Name` and `organization_id` (while accepting `agency_name` / `agency_id` aliases for backwards compatibility).
+
 ## [2.1.1] - Lead Edit/Delete Actions, Deals Guide, Google Calendar Sync & GitHub Navbar
 
 ### Added

@@ -15,18 +15,18 @@ function parseJson(raw: string | null | undefined): Record<string, any> {
   }
 }
 
-async function executeAction(rule: any, clientId: number, agencyId: number, userId?: number | null) {
+async function executeAction(rule: any, clientId: number, organizationId: number, userId?: number | null) {
   const actionCfg = parseJson(rule.action_config);
-  const client = await db.get<any>('SELECT * FROM clients WHERE id = ? AND agency_id = ?', clientId, agencyId);
+  const client = await db.get<any>('SELECT * FROM clients WHERE id = ? AND organization_id = ?', clientId, organizationId);
   if (!client) return;
 
   if (rule.action_type === 'create_task') {
     const due = addDaysIso(Number(actionCfg.days_offset ?? 1));
     const title = String(actionCfg.title || `Follow up: ${client.name}`).replace('{{Client Name}}', client.name);
     await db.run(
-      `INSERT INTO tasks (agency_id, title, description, due_date, priority, status, client_id, assigned_to)
+      `INSERT INTO tasks (organization_id, title, description, due_date, priority, status, client_id, assigned_to)
        VALUES (?, ?, ?, ?, ?, 'Todo', ?, ?)`,
-      agencyId,
+      organizationId,
       title,
       `Automated by rule: ${rule.name}`,
       due,
@@ -38,8 +38,8 @@ async function executeAction(rule: any, clientId: number, agencyId: number, user
     const due = addDaysIso(Number(actionCfg.days_offset ?? 1));
     const nextAction = String(actionCfg.next_action || `Follow up with ${client.name}`).replace('{{Client Name}}', client.name);
     await db.run(
-      'INSERT INTO followups (agency_id, client_id, due_date, priority, status, next_action, note) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      agencyId,
+      'INSERT INTO followups (organization_id, client_id, due_date, priority, status, next_action, note) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      organizationId,
       clientId,
       due,
       actionCfg.priority || 'Medium',
@@ -47,19 +47,19 @@ async function executeAction(rule: any, clientId: number, agencyId: number, user
       nextAction,
       `Automated by rule: ${rule.name}`
     );
-    await db.run('UPDATE clients SET next_followup_date = ? WHERE id = ? AND agency_id = ?', due, clientId, agencyId);
+    await db.run('UPDATE clients SET next_followup_date = ? WHERE id = ? AND organization_id = ?', due, clientId, organizationId);
   } else if (rule.action_type === 'change_status') {
     const targetName = String(actionCfg.to_status || '').trim();
     const st = await db.get<any>(
-      'SELECT id FROM statuses WHERE LOWER(name) = LOWER(?) AND (agency_id IS NULL OR agency_id = ?)',
+      'SELECT id FROM statuses WHERE LOWER(name) = LOWER(?) AND (organization_id IS NULL OR organization_id = ?)',
       targetName,
-      agencyId
+      organizationId
     );
     if (st && st.id !== client.status_id) {
-      await db.run('UPDATE clients SET status_id = ? WHERE id = ? AND agency_id = ?', st.id, clientId, agencyId);
+      await db.run('UPDATE clients SET status_id = ? WHERE id = ? AND organization_id = ?', st.id, clientId, organizationId);
       await db.run(
-        'INSERT INTO activities (agency_id, client_id, type, text, created_by) VALUES (?, ?, ?, ?, ?)',
-        agencyId,
+        'INSERT INTO activities (organization_id, client_id, type, text, created_by) VALUES (?, ?, ?, ?, ?)',
+        organizationId,
         clientId,
         'Status Changed',
         `Workflow "${rule.name}" changed status to ${targetName}`,
@@ -69,8 +69,8 @@ async function executeAction(rule: any, clientId: number, agencyId: number, user
   } else if (rule.action_type === 'add_activity') {
     const text = String(actionCfg.text || `Workflow rule "${rule.name}" triggered`).replace('{{Client Name}}', client.name);
     await db.run(
-      'INSERT INTO activities (agency_id, client_id, type, text, created_by) VALUES (?, ?, ?, ?, ?)',
-      agencyId,
+      'INSERT INTO activities (organization_id, client_id, type, text, created_by) VALUES (?, ?, ?, ?, ?)',
+      organizationId,
       clientId,
       'Note',
       text,
@@ -81,9 +81,9 @@ async function executeAction(rule: any, clientId: number, agencyId: number, user
     const msg = String(actionCfg.message || `${client.name} matched rule "${rule.name}"`).replace('{{Client Name}}', client.name);
     const today = new Date().toISOString().slice(0, 10);
     await db.run(
-      `INSERT OR IGNORE INTO notifications (agency_id, dedupe_key, type, title, message, link, is_read)
+      `INSERT OR IGNORE INTO notifications (organization_id, dedupe_key, type, title, message, link, is_read)
        VALUES (?, ?, 'Workflow Automation', ?, ?, '/leads', 0)`,
-      agencyId,
+      organizationId,
       `wf-rule-${rule.id}-client-${clientId}-${today}`,
       title,
       `${client.name}: ${msg}`
@@ -95,11 +95,13 @@ async function executeAction(rule: any, clientId: number, agencyId: number, user
 
 export async function runWorkflowsForEvent(
   triggerType: 'lead_created' | 'status_changed',
-  ctx: { agencyId: number; clientId: number; toStatusName?: string; userId?: number | null }
+  ctx: { organizationId?: number; agencyId?: number; clientId: number; toStatusName?: string; userId?: number | null }
 ) {
+  const organizationId = Number(ctx.organizationId ?? ctx.agencyId ?? 0);
+  if (!organizationId) return;
   const rules = await db.all<any>(
-    'SELECT * FROM workflow_rules WHERE agency_id = ? AND is_enabled = 1 AND trigger_type = ?',
-    ctx.agencyId,
+    'SELECT * FROM workflow_rules WHERE organization_id = ? AND is_enabled = 1 AND trigger_type = ?',
+    organizationId,
     triggerType
   );
 
@@ -111,17 +113,17 @@ export async function runWorkflowsForEvent(
       }
     }
     try {
-      await executeAction(rule, ctx.clientId, ctx.agencyId, ctx.userId);
+      await executeAction(rule, ctx.clientId, organizationId, ctx.userId);
     } catch {
       // keep user action resilient
     }
   }
 }
 
-export async function evaluateTimeWorkflows(agencyId: number): Promise<number> {
+export async function evaluateTimeWorkflows(organizationId: number): Promise<number> {
   const rules = await db.all<any>(
-    "SELECT * FROM workflow_rules WHERE agency_id = ? AND is_enabled = 1 AND trigger_type IN ('followup_overdue','payment_overdue','inactive_days')",
-    agencyId
+    "SELECT * FROM workflow_rules WHERE organization_id = ? AND is_enabled = 1 AND trigger_type IN ('followup_overdue','payment_overdue','inactive_days')",
+    organizationId
   );
 
   let triggeredCount = 0;
@@ -129,8 +131,8 @@ export async function evaluateTimeWorkflows(agencyId: number): Promise<number> {
 
   const alreadyRanToday = async (ruleId: number, clientId: number): Promise<boolean> => {
     const n = await db.get(
-      'SELECT 1 FROM workflow_notifications WHERE agency_id = ? AND rule_id = ? AND client_id = ? AND date(created_at) = ?',
-      agencyId,
+      'SELECT 1 FROM workflow_notifications WHERE organization_id = ? AND rule_id = ? AND client_id = ? AND date(created_at) = ?',
+      organizationId,
       ruleId,
       clientId,
       today
@@ -144,25 +146,25 @@ export async function evaluateTimeWorkflows(agencyId: number): Promise<number> {
 
     if (rule.trigger_type === 'followup_overdue') {
       const rows = await db.all<{ client_id: number }>(
-        "SELECT DISTINCT client_id FROM followups WHERE agency_id = ? AND status = 'pending' AND due_date < date('now')",
-        agencyId
+        "SELECT DISTINCT client_id FROM followups WHERE organization_id = ? AND status = 'pending' AND due_date < date('now')",
+        organizationId
       );
       clientIds = rows.map((r) => r.client_id);
     } else if (rule.trigger_type === 'payment_overdue') {
       const rows = await db.all<{ client_id: number }>(
         `SELECT DISTINCT pf.client_id FROM v_project_finance pf
          JOIN clients c ON c.id = pf.client_id
-         WHERE c.agency_id = ? AND pf.payment_status = 'Overdue'`,
-        agencyId
+         WHERE c.organization_id = ? AND pf.payment_status = 'Overdue'`,
+        organizationId
       );
       clientIds = rows.map((r) => r.client_id);
     } else if (rule.trigger_type === 'inactive_days') {
       const days = Math.max(1, Number(cfg.days || 30));
       const rows = await db.all<{ id: number }>(
         `SELECT c.id FROM clients c JOIN statuses s ON s.id = c.status_id
-         WHERE c.agency_id = ? AND c.archived = 0 AND s.is_closed = 0
+         WHERE c.organization_id = ? AND c.archived = 0 AND s.is_closed = 0
            AND COALESCE(c.last_contact_date, date(c.created_at)) <= date('now', ?)`,
-        agencyId,
+        organizationId,
         `-${days} days`
       );
       clientIds = rows.map((r) => r.id);
@@ -170,10 +172,10 @@ export async function evaluateTimeWorkflows(agencyId: number): Promise<number> {
 
     for (const cid of clientIds) {
       if (await alreadyRanToday(rule.id, cid)) continue;
-      await executeAction(rule, cid, agencyId, null);
+      await executeAction(rule, cid, organizationId, null);
       await db.run(
-        'INSERT INTO workflow_notifications (agency_id, rule_id, client_id, title, message, is_read) VALUES (?, ?, ?, ?, ?, 1)',
-        agencyId,
+        'INSERT INTO workflow_notifications (organization_id, rule_id, client_id, title, message, is_read) VALUES (?, ?, ?, ?, ?, 1)',
+        organizationId,
         rule.id,
         cid,
         `Executed: ${rule.name}`,

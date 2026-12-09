@@ -6,12 +6,12 @@ import { validateRecordAgainstMetadata } from '../metadata.js';
 const router = Router();
 
 router.get('/', requireAuth, async (req: AuthRequest, res) => {
-  const agencyId = req.user!.agency_id;
+  const organizationId = req.user!.organization_id;
   const { status = '', priority = '', mine = '', overdue = '', client_id = '', project_id = '', search = '' } =
     req.query as Record<string, string>;
 
-  const where: string[] = ['t.agency_id = ?'];
-  const params: any[] = [agencyId];
+  const where: string[] = ['t.organization_id = ?'];
+  const params: any[] = [organizationId];
 
   if (status) {
     where.push('t.status = ?');
@@ -64,9 +64,9 @@ router.get('/', requireAuth, async (req: AuthRequest, res) => {
 });
 
 router.post('/', requireAuth, requireRole('member'), async (req: AuthRequest, res) => {
-  const agencyId = req.user!.agency_id;
+  const organizationId = req.user!.organization_id;
   const b = { priority: 'Medium', status: 'Todo', ...(req.body || {}) };
-  const metaErr = await validateRecordAgainstMetadata('tasks', b, false, agencyId);
+  const metaErr = await validateRecordAgainstMetadata('tasks', b, false, organizationId);
   if (metaErr) {
     res.status(400).json({ error: metaErr });
     return;
@@ -78,9 +78,9 @@ router.post('/', requireAuth, requireRole('member'), async (req: AuthRequest, re
 
   const result = await db.run(
     `INSERT INTO tasks (
-      agency_id, title, description, due_date, priority, status, client_id, project_id, assigned_to, completed_at, custom_data
+      organization_id, title, description, due_date, priority, status, client_id, project_id, assigned_to, completed_at, custom_data
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    agencyId,
+    organizationId,
     String(b.title).trim(),
     b.description || null,
     b.due_date || null,
@@ -96,8 +96,8 @@ router.post('/', requireAuth, requireRole('member'), async (req: AuthRequest, re
   const taskId = result.lastInsertRowid;
   if (b.client_id) {
     await db.run(
-      'INSERT INTO activities (agency_id, client_id, project_id, type, text, created_by) VALUES (?, ?, ?, ?, ?, ?)',
-      agencyId,
+      'INSERT INTO activities (organization_id, client_id, project_id, type, text, created_by) VALUES (?, ?, ?, ?, ?, ?)',
+      organizationId,
       Number(b.client_id),
       b.project_id ? Number(b.project_id) : null,
       'Note',
@@ -111,15 +111,15 @@ router.post('/', requireAuth, requireRole('member'), async (req: AuthRequest, re
 
 router.patch('/:id', requireAuth, requireRole('member'), async (req: AuthRequest, res) => {
   const id = String(req.params.id);
-  const agencyId = req.user!.agency_id;
-  const existing = await db.get<any>('SELECT * FROM tasks WHERE id = ? AND agency_id = ?', id, agencyId);
+  const organizationId = req.user!.organization_id;
+  const existing = await db.get<any>('SELECT * FROM tasks WHERE id = ? AND organization_id = ?', id, organizationId);
   if (!existing) {
     res.status(404).json({ error: 'Task not found' });
     return;
   }
 
   const b = req.body || {};
-  const metaErr = await validateRecordAgainstMetadata('tasks', b, true, agencyId);
+  const metaErr = await validateRecordAgainstMetadata('tasks', b, true, organizationId);
   if (metaErr) {
     res.status(400).json({ error: metaErr });
     return;
@@ -143,7 +143,7 @@ router.patch('/:id', requireAuth, requireRole('member'), async (req: AuthRequest
     `UPDATE tasks SET
       title = ?, description = ?, due_date = ?, priority = ?, status = ?,
       client_id = ?, project_id = ?, assigned_to = ?, completed_at = ?, custom_data = ?
-     WHERE id = ? AND agency_id = ?`,
+     WHERE id = ? AND organization_id = ?`,
     b.title !== undefined ? String(b.title).trim() : existing.title,
     b.description !== undefined ? b.description || null : existing.description,
     b.due_date !== undefined ? b.due_date || null : existing.due_date,
@@ -155,14 +155,14 @@ router.patch('/:id', requireAuth, requireRole('member'), async (req: AuthRequest
     completedAt,
     customDataJson,
     id,
-    agencyId
+    organizationId
   );
 
   res.json({ ok: true });
 });
 
 router.delete('/:id', requireAuth, requireRole('member'), async (req: AuthRequest, res) => {
-  await db.run('DELETE FROM tasks WHERE id = ? AND agency_id = ?', String(req.params.id), req.user!.agency_id);
+  await db.run('DELETE FROM tasks WHERE id = ? AND organization_id = ?', String(req.params.id), req.user!.organization_id);
   res.json({ ok: true });
 });
 

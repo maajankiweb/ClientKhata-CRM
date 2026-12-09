@@ -6,8 +6,8 @@ const router = Router();
 
 router.get('/', requireAuth, async (req: AuthRequest, res) => {
   const { status = '', clientId = '', search = '', completedOnly = '' } = req.query as Record<string, string>;
-  const where: string[] = ['p.agency_id = ?'];
-  const params: any[] = [req.user!.agency_id];
+  const where: string[] = ['p.organization_id = ?'];
+  const params: any[] = [req.user!.organization_id];
 
   if (completedOnly === '1') {
     where.push("p.status = 'Completed'");
@@ -41,24 +41,24 @@ router.get('/', requireAuth, async (req: AuthRequest, res) => {
 
 router.post('/', requireAuth, requireRole('member'), async (req: AuthRequest, res) => {
   const b = req.body || {};
-  const agencyId = req.user!.agency_id;
+  const organizationId = req.user!.organization_id;
   if (!b.name || !b.client_id) {
     res.status(400).json({ error: 'Project name and client_id are required' });
     return;
   }
 
-  const client = await db.get('SELECT id FROM clients WHERE id = ? AND agency_id = ?', Number(b.client_id), agencyId);
+  const client = await db.get('SELECT id FROM clients WHERE id = ? AND organization_id = ?', Number(b.client_id), organizationId);
   if (!client) {
-    res.status(404).json({ error: 'Client not found in your agency' });
+    res.status(404).json({ error: 'Client not found in your organization' });
     return;
   }
 
   const result = await db.run(
     `INSERT INTO projects (
-      agency_id, client_id, name, description, status, progress, start_date, deadline,
+      organization_id, client_id, name, description, status, progress, start_date, deadline,
       budget, payment_due_date, assigned_to, deliverables, internal_notes, client_feedback, custom_data
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    agencyId,
+    organizationId,
     Number(b.client_id),
     b.name,
     b.description || null,
@@ -77,8 +77,8 @@ router.post('/', requireAuth, requireRole('member'), async (req: AuthRequest, re
 
   const projectId = result.lastInsertRowid;
   await db.run(
-    'INSERT INTO activities (agency_id, client_id, project_id, type, text, created_by) VALUES (?, ?, ?, ?, ?, ?)',
-    agencyId,
+    'INSERT INTO activities (organization_id, client_id, project_id, type, text, created_by) VALUES (?, ?, ?, ?, ?, ?)',
+    organizationId,
     Number(b.client_id),
     projectId,
     'Project Started',
@@ -91,8 +91,8 @@ router.post('/', requireAuth, requireRole('member'), async (req: AuthRequest, re
 
 router.patch('/:id', requireAuth, requireRole('member'), async (req: AuthRequest, res) => {
   const id = String(req.params.id);
-  const agencyId = req.user!.agency_id;
-  const existing = await db.get<any>('SELECT * FROM projects WHERE id = ? AND agency_id = ?', id, agencyId);
+  const organizationId = req.user!.organization_id;
+  const existing = await db.get<any>('SELECT * FROM projects WHERE id = ? AND organization_id = ?', id, organizationId);
   if (!existing) {
     res.status(404).json({ error: 'Project not found' });
     return;
@@ -109,7 +109,7 @@ router.patch('/:id', requireAuth, requireRole('member'), async (req: AuthRequest
     `UPDATE projects SET
       name = ?, description = ?, status = ?, progress = ?, start_date = ?, deadline = ?,
       budget = ?, payment_due_date = ?, deliverables = ?, internal_notes = ?, client_feedback = ?, custom_data = ?
-     WHERE id = ? AND agency_id = ?`,
+     WHERE id = ? AND organization_id = ?`,
     b.name ?? existing.name,
     b.description !== undefined ? b.description : existing.description,
     b.status ?? existing.status,
@@ -123,7 +123,7 @@ router.patch('/:id', requireAuth, requireRole('member'), async (req: AuthRequest
     b.client_feedback !== undefined ? b.client_feedback : existing.client_feedback,
     customDataJson,
     id,
-    agencyId
+    organizationId
   );
 
   res.json({ ok: true });
@@ -131,7 +131,7 @@ router.patch('/:id', requireAuth, requireRole('member'), async (req: AuthRequest
 
 router.delete('/:id', requireAuth, requireRole('manager'), async (req: AuthRequest, res) => {
   try {
-    await db.run('DELETE FROM projects WHERE id = ? AND agency_id = ?', String(req.params.id), req.user!.agency_id);
+    await db.run('DELETE FROM projects WHERE id = ? AND organization_id = ?', String(req.params.id), req.user!.organization_id);
     res.json({ ok: true });
   } catch {
     res.status(409).json({ error: 'Cannot delete project with recorded payments.' });

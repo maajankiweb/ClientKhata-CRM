@@ -6,11 +6,11 @@ import { buildSimplePdf } from '../pdf.js';
 
 const router = Router();
 
-async function nextInvoiceNumber(docType: 'Quotation' | 'Invoice', agencyId: number): Promise<string> {
+async function nextInvoiceNumber(docType: 'Quotation' | 'Invoice', organizationId: number): Promise<string> {
   const prefix = docType === 'Quotation' ? 'QT' : 'INV';
   const rows = await db.all<{ number: string }>(
-    'SELECT number FROM invoices WHERE agency_id = ? AND doc_type = ? ORDER BY id DESC',
-    agencyId,
+    'SELECT number FROM invoices WHERE organization_id = ? AND doc_type = ? ORDER BY id DESC',
+    organizationId,
     docType
   );
   let maxNum = 0;
@@ -43,8 +43,8 @@ function buildCoveringMessage(params: {
 
 router.get('/', requireAuth, async (req: AuthRequest, res) => {
   const { doc_type = '', status = '', client_id = '', search = '' } = req.query as Record<string, string>;
-  const where: string[] = ['i.agency_id = ?'];
-  const params: any[] = [req.user!.agency_id];
+  const where: string[] = ['i.organization_id = ?'];
+  const params: any[] = [req.user!.organization_id];
 
   if (doc_type) {
     where.push('i.doc_type = ?');
@@ -89,9 +89,9 @@ router.get('/:id', requireAuth, async (req: AuthRequest, res) => {
      FROM invoices i
      JOIN clients c ON c.id = i.client_id
      LEFT JOIN projects p ON p.id = i.project_id
-     WHERE i.id = ? AND i.agency_id = ?`,
+     WHERE i.id = ? AND i.organization_id = ?`,
     String(req.params.id),
-    req.user!.agency_id
+    req.user!.organization_id
   );
 
   if (!inv) {
@@ -108,8 +108,8 @@ router.post('/', requireAuth, requireRole('member'), async (req: AuthRequest, re
   const issueDate = raw.issue_date || new Date().toISOString().slice(0, 10);
   const b = { doc_type: docType, status: 'Draft', issue_date: issueDate, ...raw };
 
-  const agencyId = req.user!.agency_id;
-  const metaErr = await validateRecordAgainstMetadata('invoices', b, false, agencyId);
+  const organizationId = req.user!.organization_id;
+  const metaErr = await validateRecordAgainstMetadata('invoices', b, false, organizationId);
   if (metaErr) {
     res.status(400).json({ error: metaErr });
     return;
@@ -121,22 +121,22 @@ router.post('/', requireAuth, requireRole('member'), async (req: AuthRequest, re
     return;
   }
 
-  const client = await db.get<any>('SELECT id, name FROM clients WHERE id = ? AND agency_id = ?', Number(b.client_id), agencyId);
+  const client = await db.get<any>('SELECT id, name FROM clients WHERE id = ? AND organization_id = ?', Number(b.client_id), organizationId);
   if (!client) {
     res.status(404).json({ error: 'Selected client does not exist' });
     return;
   }
 
   if (b.project_id) {
-    const project = await db.get<any>('SELECT id FROM projects WHERE id = ? AND agency_id = ?', Number(b.project_id), agencyId);
+    const project = await db.get<any>('SELECT id FROM projects WHERE id = ? AND organization_id = ?', Number(b.project_id), organizationId);
     if (!project) {
       res.status(404).json({ error: 'Selected project does not exist' });
       return;
     }
   }
 
-  const companySetting = await db.get<any>("SELECT value FROM agency_settings WHERE agency_id = ? AND key = 'company_name'", agencyId);
-  const companyName = companySetting?.value || req.user!.agency_name || 'My Agency';
+  const companySetting = await db.get<any>("SELECT value FROM organization_settings WHERE organization_id = ? AND key = 'company_name'", organizationId);
+  const companyName = companySetting?.value || req.user!.organization_name || 'My Organization';
 
   let subtotal = 0;
   let taxTotal = 0;
@@ -161,7 +161,7 @@ router.post('/', requireAuth, requireRole('member'), async (req: AuthRequest, re
 
   const discount = Math.max(0, Math.round(Number(b.discount || 0)));
   const total = Math.max(0, subtotal + taxTotal - discount);
-  const number = await nextInvoiceNumber(docType, agencyId);
+  const number = await nextInvoiceNumber(docType, organizationId);
   const itemsSummary = normalizedItems.map((i: any) => `${i.name} (x${i.quantity})`).join(', ');
   const messageText =
     b.message_text ||
@@ -180,10 +180,10 @@ router.post('/', requireAuth, requireRole('member'), async (req: AuthRequest, re
   const invoiceId = await db.transaction(async (tx) => {
     const invRes = await tx.run(
       `INSERT INTO invoices (
-        agency_id, number, doc_type, client_id, project_id, status, issue_date, due_date,
+        organization_id, number, doc_type, client_id, project_id, status, issue_date, due_date,
         subtotal, discount, tax_total, total, notes, message_text, custom_data, created_by
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      agencyId,
+      organizationId,
       number,
       docType,
       Number(b.client_id),
@@ -219,8 +219,8 @@ router.post('/', requireAuth, requireRole('member'), async (req: AuthRequest, re
 
     if ((b.status || 'Draft') === 'Paid' && b.project_id && total > 0) {
       const payRes = await tx.run(
-        'INSERT INTO payments (agency_id, project_id, amount, paid_on, method, kind, note) VALUES (?, ?, ?, ?, ?, ?, ?)',
-        agencyId,
+        'INSERT INTO payments (organization_id, project_id, amount, paid_on, method, kind, note) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        organizationId,
         Number(b.project_id),
         total,
         b.paid_on || issueDate,
@@ -232,8 +232,8 @@ router.post('/', requireAuth, requireRole('member'), async (req: AuthRequest, re
     }
 
     await tx.run(
-      'INSERT INTO activities (agency_id, client_id, project_id, type, text, created_by) VALUES (?, ?, ?, ?, ?, ?)',
-      agencyId,
+      'INSERT INTO activities (organization_id, client_id, project_id, type, text, created_by) VALUES (?, ?, ?, ?, ?, ?)',
+      organizationId,
       Number(b.client_id),
       b.project_id ? Number(b.project_id) : null,
       'Proposal Sent',
@@ -251,8 +251,8 @@ router.post('/', requireAuth, requireRole('member'), async (req: AuthRequest, re
 
 router.patch('/:id', requireAuth, requireRole('member'), async (req: AuthRequest, res) => {
   const id = String(req.params.id);
-  const agencyId = req.user!.agency_id;
-  const existing = await db.get<any>('SELECT * FROM invoices WHERE id = ? AND agency_id = ?', id, agencyId);
+  const organizationId = req.user!.organization_id;
+  const existing = await db.get<any>('SELECT * FROM invoices WHERE id = ? AND organization_id = ?', id, organizationId);
   if (!existing) {
     res.status(404).json({ error: 'Invoice not found' });
     return;
@@ -268,16 +268,16 @@ router.patch('/:id', requireAuth, requireRole('member'), async (req: AuthRequest
       let targetProjectId = projectId;
       if (!targetProjectId) {
         const clientProj = await tx.get<{ id?: number }>(
-          'SELECT id FROM projects WHERE client_id = ? AND agency_id = ? ORDER BY id DESC LIMIT 1',
+          'SELECT id FROM projects WHERE client_id = ? AND organization_id = ? ORDER BY id DESC LIMIT 1',
           existing.client_id,
-          agencyId
+          organizationId
         );
         targetProjectId = clientProj?.id || null;
       }
       if (targetProjectId) {
         const payRes = await tx.run(
-          'INSERT INTO payments (agency_id, project_id, amount, paid_on, method, kind, note) VALUES (?, ?, ?, ?, ?, ?, ?)',
-          agencyId,
+          'INSERT INTO payments (organization_id, project_id, amount, paid_on, method, kind, note) VALUES (?, ?, ?, ?, ?, ?, ?)',
+          organizationId,
           targetProjectId,
           existing.total,
           b.paid_on || new Date().toISOString().slice(0, 10),
@@ -291,7 +291,7 @@ router.patch('/:id', requireAuth, requireRole('member'), async (req: AuthRequest
 
     await tx.run(
       `UPDATE invoices SET status = ?, due_date = ?, notes = ?, message_text = ?, project_id = ?, payment_id = ?
-       WHERE id = ? AND agency_id = ?`,
+       WHERE id = ? AND organization_id = ?`,
       nextStatus,
       b.due_date !== undefined ? b.due_date || null : existing.due_date,
       b.notes !== undefined ? b.notes || null : existing.notes,
@@ -299,13 +299,13 @@ router.patch('/:id', requireAuth, requireRole('member'), async (req: AuthRequest
       projectId,
       paymentId,
       id,
-      agencyId
+      organizationId
     );
 
     if (nextStatus !== existing.status) {
       await tx.run(
-        'INSERT INTO activities (agency_id, client_id, project_id, type, text, created_by) VALUES (?, ?, ?, ?, ?, ?)',
-        agencyId,
+        'INSERT INTO activities (organization_id, client_id, project_id, type, text, created_by) VALUES (?, ?, ?, ?, ?, ?)',
+        organizationId,
         existing.client_id,
         projectId,
         'Status Changed',
@@ -315,17 +315,17 @@ router.patch('/:id', requireAuth, requireRole('member'), async (req: AuthRequest
     }
   });
 
-  const updated = await db.get('SELECT * FROM invoices WHERE id = ? AND agency_id = ?', id, agencyId);
+  const updated = await db.get('SELECT * FROM invoices WHERE id = ? AND organization_id = ?', id, organizationId);
   res.json({ invoice: updated });
 });
 
 router.get('/:id/pdf', requireAuth, async (req: AuthRequest, res) => {
-  const agencyId = req.user!.agency_id;
+  const organizationId = req.user!.organization_id;
   const inv = await db.get<any>(
     `SELECT i.*, c.name AS client_name, c.business_name, c.phone, c.email, c.address, c.city
-     FROM invoices i JOIN clients c ON c.id = i.client_id WHERE i.id = ? AND i.agency_id = ?`,
+     FROM invoices i JOIN clients c ON c.id = i.client_id WHERE i.id = ? AND i.organization_id = ?`,
     String(req.params.id),
-    agencyId
+    organizationId
   );
 
   if (!inv) {
@@ -333,8 +333,8 @@ router.get('/:id/pdf', requireAuth, async (req: AuthRequest, res) => {
     return;
   }
   const items = await db.all<any>('SELECT * FROM invoice_items WHERE invoice_id = ? ORDER BY id ASC', inv.id);
-  const companySetting = await db.get<any>("SELECT value FROM agency_settings WHERE agency_id = ? AND key = 'company_name'", agencyId);
-  const companyName = companySetting?.value || req.user!.agency_name || 'My Agency';
+  const companySetting = await db.get<any>("SELECT value FROM organization_settings WHERE organization_id = ? AND key = 'company_name'", organizationId);
+  const companyName = companySetting?.value || req.user!.organization_name || 'My Organization';
 
   const lines = [
     { text: companyName, size: 18, bold: true, dy: 0 },
@@ -368,7 +368,7 @@ router.get('/:id/pdf', requireAuth, async (req: AuthRequest, res) => {
 });
 
 router.delete('/:id', requireAuth, requireRole('manager'), async (req: AuthRequest, res) => {
-  await db.run('DELETE FROM invoices WHERE id = ? AND agency_id = ?', String(req.params.id), req.user!.agency_id);
+  await db.run('DELETE FROM invoices WHERE id = ? AND organization_id = ?', String(req.params.id), req.user!.organization_id);
   res.json({ ok: true });
 });
 

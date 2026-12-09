@@ -74,10 +74,10 @@ function parseIcsEvents(icsRaw: string, start?: string, end?: string) {
   return items;
 }
 
-async function fetchGoogleCalendarEvents(agencyId: number, start?: string, end?: string) {
+async function fetchGoogleCalendarEvents(organizationId: number, start?: string, end?: string) {
   const rows = await db.all<{ key: string; value: string }>(
-    "SELECT key, value FROM agency_settings WHERE agency_id = ? AND key IN ('google_calendar_ics_url', 'google_calendar_ics_cache')",
-    agencyId
+    "SELECT key, value FROM organization_settings WHERE organization_id = ? AND key IN ('google_calendar_ics_url', 'google_calendar_ics_cache')",
+    organizationId
   );
   const map: Record<string, string> = {};
   for (const r of rows) map[r.key] = r.value || '';
@@ -105,29 +105,29 @@ async function fetchGoogleCalendarEvents(agencyId: number, start?: string, end?:
 }
 
 router.get('/', requireAuth, async (req: AuthRequest, res) => {
-  const agencyId = req.user!.agency_id;
+  const organizationId = req.user!.organization_id;
   const { start = '', end = '' } = req.query as Record<string, string>;
 
-  const fuWhere = ['c.agency_id = ?', 'c.archived = 0'];
-  const fuParams: any[] = [agencyId];
+  const fuWhere = ['c.organization_id = ?', 'c.archived = 0'];
+  const fuParams: any[] = [organizationId];
   if (start && end) {
     fuWhere.push('f.due_date BETWEEN ? AND ?');
     fuParams.push(start, end);
   }
-  const mtWhere = ['m.agency_id = ?'];
-  const mtParams: any[] = [agencyId];
+  const mtWhere = ['m.organization_id = ?'];
+  const mtParams: any[] = [organizationId];
   if (start && end) {
     mtWhere.push('m.meeting_date BETWEEN ? AND ?');
     mtParams.push(start, end);
   }
-  const prWhere = ['p.agency_id = ?', "p.deadline IS NOT NULL AND p.deadline <> ''"];
-  const prParams: any[] = [agencyId];
+  const prWhere = ['p.organization_id = ?', "p.deadline IS NOT NULL AND p.deadline <> ''"];
+  const prParams: any[] = [organizationId];
   if (start && end) {
     prWhere.push('p.deadline BETWEEN ? AND ?');
     prParams.push(start, end);
   }
-  const tkWhere = ['t.agency_id = ?', "t.due_date IS NOT NULL AND t.due_date <> ''"];
-  const tkParams: any[] = [agencyId];
+  const tkWhere = ['t.organization_id = ?', "t.due_date IS NOT NULL AND t.due_date <> ''"];
+  const tkParams: any[] = [organizationId];
   if (start && end) {
     tkWhere.push('t.due_date BETWEEN ? AND ?');
     tkParams.push(start, end);
@@ -163,7 +163,7 @@ router.get('/', requireAuth, async (req: AuthRequest, res) => {
        WHERE ${tkWhere.join(' AND ')} ORDER BY t.due_date ASC`,
       ...tkParams
     ),
-    fetchGoogleCalendarEvents(agencyId, start, end),
+    fetchGoogleCalendarEvents(organizationId, start, end),
   ]);
 
   const events = [
@@ -224,10 +224,10 @@ router.get('/', requireAuth, async (req: AuthRequest, res) => {
 });
 
 router.get('/google-config', requireAuth, async (req: AuthRequest, res) => {
-  const agencyId = req.user!.agency_id;
+  const organizationId = req.user!.organization_id;
   const rows = await db.all<{ key: string; value: string }>(
-    "SELECT key, value FROM agency_settings WHERE agency_id = ? AND key IN ('google_calendar_ics_url', 'google_calendar_ics_cache')",
-    agencyId
+    "SELECT key, value FROM organization_settings WHERE organization_id = ? AND key IN ('google_calendar_ics_url', 'google_calendar_ics_cache')",
+    organizationId
   );
   const map: Record<string, string> = {};
   for (const r of rows) map[r.key] = r.value || '';
@@ -240,7 +240,7 @@ router.get('/google-config', requireAuth, async (req: AuthRequest, res) => {
 });
 
 router.put('/google-config', requireAuth, async (req: AuthRequest, res) => {
-  const agencyId = req.user!.agency_id;
+  const organizationId = req.user!.organization_id;
   const icsUrl = String(req.body?.icsUrl || '').trim();
   const icsText = req.body?.icsText !== undefined ? String(req.body.icsText) : undefined;
 
@@ -250,8 +250,8 @@ router.put('/google-config', requireAuth, async (req: AuthRequest, res) => {
   }
 
   await db.run(
-    "INSERT INTO agency_settings (agency_id, key, value) VALUES (?, 'google_calendar_ics_url', ?) ON CONFLICT(agency_id, key) DO UPDATE SET value = excluded.value",
-    agencyId,
+    "INSERT INTO organization_settings (organization_id, key, value) VALUES (?, 'google_calendar_ics_url', ?) ON CONFLICT(organization_id, key) DO UPDATE SET value = excluded.value",
+    organizationId,
     icsUrl
   );
 
@@ -262,8 +262,8 @@ router.put('/google-config', requireAuth, async (req: AuthRequest, res) => {
       return;
     }
     await db.run(
-      "INSERT INTO agency_settings (agency_id, key, value) VALUES (?, 'google_calendar_ics_cache', ?) ON CONFLICT(agency_id, key) DO UPDATE SET value = excluded.value",
-      agencyId,
+      "INSERT INTO organization_settings (organization_id, key, value) VALUES (?, 'google_calendar_ics_cache', ?) ON CONFLICT(organization_id, key) DO UPDATE SET value = excluded.value",
+      organizationId,
       icsText.trim()
     );
     importedCount = icsText.trim() ? parseIcsEvents(icsText).length : 0;
@@ -273,22 +273,22 @@ router.put('/google-config', requireAuth, async (req: AuthRequest, res) => {
 });
 
 router.get('/ics', requireAuth, async (req: AuthRequest, res) => {
-  const agencyId = req.user!.agency_id;
+  const organizationId = req.user!.organization_id;
   const [followups, meetings, projects, tasks] = await Promise.all([
     db.all<any>(
       `SELECT f.id, f.due_date, f.due_time, f.next_action, f.note, c.name AS client_name
        FROM followups f JOIN clients c ON c.id = f.client_id
-       WHERE c.agency_id = ? AND c.archived = 0`,
-      agencyId
+       WHERE c.organization_id = ? AND c.archived = 0`,
+      organizationId
     ),
-    db.all<any>('SELECT id, meeting_date, person_name, purpose, location FROM meetings WHERE agency_id = ?', agencyId),
+    db.all<any>('SELECT id, meeting_date, person_name, purpose, location FROM meetings WHERE organization_id = ?', organizationId),
     db.all<any>(
-      "SELECT id, name, deadline, status FROM projects WHERE agency_id = ? AND deadline IS NOT NULL AND deadline <> ''",
-      agencyId
+      "SELECT id, name, deadline, status FROM projects WHERE organization_id = ? AND deadline IS NOT NULL AND deadline <> ''",
+      organizationId
     ),
     db.all<any>(
-      "SELECT id, title, due_date, description FROM tasks WHERE agency_id = ? AND due_date IS NOT NULL AND due_date <> ''",
-      agencyId
+      "SELECT id, title, due_date, description FROM tasks WHERE organization_id = ? AND due_date IS NOT NULL AND due_date <> ''",
+      organizationId
     ),
   ]);
 

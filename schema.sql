@@ -8,16 +8,16 @@ PRAGMA journal_mode = WAL;
 
 -- ---------- Users & settings ----------
 CREATE TABLE IF NOT EXISTS users (
-  id            INTEGER PRIMARY KEY AUTOINCREMENT,
-  agency_id     INTEGER,
-  name          TEXT NOT NULL,
-  email         TEXT NOT NULL UNIQUE,
-  phone         TEXT,
-  password_hash TEXT NOT NULL,                -- hash with scrypt in the app, never plain text
-  role          TEXT NOT NULL DEFAULT 'member'
-                CHECK (role IN ('admin','manager','member','viewer')),
-  active        INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1)),
-  created_at    TEXT NOT NULL DEFAULT (datetime('now'))
+  id              INTEGER PRIMARY KEY AUTOINCREMENT,
+  organization_id INTEGER,
+  name            TEXT NOT NULL,
+  email           TEXT NOT NULL UNIQUE,
+  phone           TEXT,
+  password_hash   TEXT NOT NULL,                -- hash with scrypt in the app, never plain text
+  role            TEXT NOT NULL DEFAULT 'member'
+                  CHECK (role IN ('admin','manager','member','viewer')),
+  active          INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1)),
+  created_at      TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
 CREATE TABLE IF NOT EXISTS settings (

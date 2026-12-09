@@ -6,8 +6,8 @@ export type Role = 'admin' | 'manager' | 'member' | 'viewer';
 
 export interface AuthUser {
   id: number;
-  agency_id: number;
-  agency_name: string;
+  organization_id: number;
+  organization_name: string;
   name: string;
   email: string;
   phone?: string | null;
@@ -41,16 +41,16 @@ async function getAuthSecret(): Promise<string> {
   return generated;
 }
 
-export async function createSession(userId: number, agencyId: number): Promise<string> {
+export async function createSession(userId: number, organizationId: number): Promise<string> {
   const payload = Buffer.from(
-    JSON.stringify({ uid: userId, aid: agencyId, exp: Date.now() + 7 * 24 * 60 * 60 * 1000 })
+    JSON.stringify({ uid: userId, oid: organizationId, exp: Date.now() + 7 * 24 * 60 * 60 * 1000 })
   ).toString('base64url');
   const secret = await getAuthSecret();
   const sig = crypto.createHmac('sha256', secret).update(payload).digest('base64url');
   return `${payload}.${sig}`;
 }
 
-export async function verifyToken(token: string): Promise<{ uid: number; aid: number } | null> {
+export async function verifyToken(token: string): Promise<{ uid: number; oid: number } | null> {
   const [payload, sig] = token.split('.');
   if (!payload || !sig) return null;
   const secret = await getAuthSecret();
@@ -60,7 +60,7 @@ export async function verifyToken(token: string): Promise<{ uid: number; aid: nu
   try {
     const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
     if (!data.uid || !data.exp || Date.now() > data.exp) return null;
-    return { uid: Number(data.uid), aid: Number(data.aid || 0) };
+    return { uid: Number(data.uid), oid: Number(data.oid ?? data.aid ?? 0) };
   } catch {
     return null;
   }
@@ -104,22 +104,22 @@ export async function requireAuth(req: AuthRequest, res: Response, next: NextFun
     }
 
     const row = await db.get<any>(
-      `SELECT u.id, u.agency_id, a.name AS agency_name, u.name, u.email, u.phone, u.role, u.active
+      `SELECT u.id, u.organization_id, o.name AS organization_name, u.name, u.email, u.phone, u.role, u.active
        FROM users u
-       JOIN agencies a ON a.id = u.agency_id
+       JOIN organizations o ON o.id = u.organization_id
        WHERE u.id = ?`,
       decoded.uid
     );
 
-    if (!row || !row.active || !row.agency_id) {
-      res.status(401).json({ error: 'User inactive or agency workspace not found' });
+    if (!row || !row.active || !row.organization_id) {
+      res.status(401).json({ error: 'User inactive or organization workspace not found' });
       return;
     }
 
     req.user = {
       id: row.id,
-      agency_id: row.agency_id,
-      agency_name: row.agency_name,
+      organization_id: row.organization_id,
+      organization_name: row.organization_name,
       name: row.name,
       email: row.email,
       phone: row.phone,

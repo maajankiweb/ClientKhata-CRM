@@ -5,10 +5,10 @@ import { requireAuth, requireRole, type AuthRequest } from '../auth.js';
 const router = Router();
 
 router.get('/', requireAuth, async (req: AuthRequest, res) => {
-  const agencyId = req.user!.agency_id;
+  const organizationId = req.user!.organization_id;
   const { bucket = '' } = req.query as Record<string, string>;
-  const where = bucket ? 'WHERE c.agency_id = ? AND vf.bucket = ?' : 'WHERE c.agency_id = ?';
-  const params = bucket ? [agencyId, bucket] : [agencyId];
+  const where = bucket ? 'WHERE c.organization_id = ? AND vf.bucket = ?' : 'WHERE c.organization_id = ?';
+  const params = bucket ? [organizationId, bucket] : [organizationId];
 
   const rows = await db.all(
     `SELECT vf.*, c.business_name, c.code AS client_code, c.phone
@@ -26,21 +26,21 @@ router.get('/', requireAuth, async (req: AuthRequest, res) => {
 
 router.post('/', requireAuth, requireRole('member'), async (req: AuthRequest, res) => {
   const b = req.body || {};
-  const agencyId = req.user!.agency_id;
+  const organizationId = req.user!.organization_id;
   if (!b.client_id || !b.due_date) {
     res.status(400).json({ error: 'client_id and due_date are required' });
     return;
   }
 
-  const client = await db.get('SELECT id FROM clients WHERE id = ? AND agency_id = ?', Number(b.client_id), agencyId);
+  const client = await db.get('SELECT id FROM clients WHERE id = ? AND organization_id = ?', Number(b.client_id), organizationId);
   if (!client) {
-    res.status(404).json({ error: 'Client not found in your agency' });
+    res.status(404).json({ error: 'Client not found in your organization' });
     return;
   }
 
   const result = await db.run(
-    'INSERT INTO followups (agency_id, client_id, due_date, due_time, priority, status, next_action, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-    agencyId,
+    'INSERT INTO followups (organization_id, client_id, due_date, due_time, priority, status, next_action, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    organizationId,
     Number(b.client_id),
     b.due_date,
     b.due_time || null,
@@ -50,14 +50,14 @@ router.post('/', requireAuth, requireRole('member'), async (req: AuthRequest, re
     b.note || null
   );
 
-  await db.run('UPDATE clients SET next_followup_date = ? WHERE id = ? AND agency_id = ?', b.due_date, Number(b.client_id), agencyId);
+  await db.run('UPDATE clients SET next_followup_date = ? WHERE id = ? AND organization_id = ?', b.due_date, Number(b.client_id), organizationId);
   res.status(201).json({ id: result.lastInsertRowid });
 });
 
 router.patch('/:id', requireAuth, requireRole('member'), async (req: AuthRequest, res) => {
   const id = String(req.params.id);
-  const agencyId = req.user!.agency_id;
-  const existing = await db.get<any>('SELECT * FROM followups WHERE id = ? AND agency_id = ?', id, agencyId);
+  const organizationId = req.user!.organization_id;
+  const existing = await db.get<any>('SELECT * FROM followups WHERE id = ? AND organization_id = ?', id, organizationId);
   if (!existing) {
     res.status(404).json({ error: 'Follow-up not found' });
     return;
@@ -68,7 +68,7 @@ router.patch('/:id', requireAuth, requireRole('member'), async (req: AuthRequest
   const completedAt = nextStatus === 'completed' ? new Date().toISOString() : existing.completed_at;
 
   await db.run(
-    'UPDATE followups SET due_date = ?, due_time = ?, priority = ?, status = ?, next_action = ?, note = ?, completed_at = ? WHERE id = ? AND agency_id = ?',
+    'UPDATE followups SET due_date = ?, due_time = ?, priority = ?, status = ?, next_action = ?, note = ?, completed_at = ? WHERE id = ? AND organization_id = ?',
     b.due_date ?? existing.due_date,
     b.due_time !== undefined ? b.due_time : existing.due_time,
     b.priority ?? existing.priority,
@@ -77,14 +77,14 @@ router.patch('/:id', requireAuth, requireRole('member'), async (req: AuthRequest
     b.note !== undefined ? b.note : existing.note,
     completedAt,
     id,
-    agencyId
+    organizationId
   );
 
   res.json({ ok: true });
 });
 
 router.delete('/:id', requireAuth, requireRole('member'), async (req: AuthRequest, res) => {
-  await db.run('DELETE FROM followups WHERE id = ? AND agency_id = ?', String(req.params.id), req.user!.agency_id);
+  await db.run('DELETE FROM followups WHERE id = ? AND organization_id = ?', String(req.params.id), req.user!.organization_id);
   res.json({ ok: true });
 });
 

@@ -2,8 +2,8 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 import { api, getToken, setToken } from '../lib/api';
 import type { User } from '../types';
 
-export interface RegisterAgencyInput {
-  agency_name: string;
+export interface RegisterOrganizationInput {
+  organization_name: string;
   owner_name: string;
   email: string;
   phone: string;
@@ -15,7 +15,7 @@ interface AuthContextValue {
   user: User | null;
   loading: boolean;
   login: (email: string, password: string) => Promise<void>;
-  register: (data: RegisterAgencyInput) => Promise<void>;
+  register: (data: RegisterOrganizationInput) => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -52,7 +52,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(res.user);
   };
 
-  const register = async (data: RegisterAgencyInput) => {
+  const register = async (data: RegisterOrganizationInput) => {
     const res = await api<{ token: string; user: User }>('/api/auth/register', {
       method: 'POST',
       body: JSON.stringify(data),

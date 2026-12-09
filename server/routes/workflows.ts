@@ -7,8 +7,8 @@ const router = Router();
 
 router.get('/', requireAuth, async (req: AuthRequest, res) => {
   const rules = await db.all(
-    'SELECT * FROM workflow_rules WHERE agency_id = ? ORDER BY is_default DESC, id ASC',
-    req.user!.agency_id
+    'SELECT * FROM workflow_rules WHERE organization_id = ? ORDER BY is_default DESC, id ASC',
+    req.user!.organization_id
   );
   res.json({ rules });
 });
@@ -22,8 +22,8 @@ router.post('/', requireAuth, requireRole('admin'), async (req: AuthRequest, res
 
   try {
     const result = await db.run(
-      'INSERT INTO workflow_rules (agency_id, name, trigger_type, trigger_config, action_type, action_config, is_enabled, is_default) VALUES (?, ?, ?, ?, ?, ?, ?, 0)',
-      req.user!.agency_id,
+      'INSERT INTO workflow_rules (organization_id, name, trigger_type, trigger_config, action_type, action_config, is_enabled, is_default) VALUES (?, ?, ?, ?, ?, ?, ?, 0)',
+      req.user!.organization_id,
       String(b.name).trim(),
       b.trigger_type,
       typeof b.trigger_config === 'string' ? b.trigger_config : JSON.stringify(b.trigger_config || {}),
@@ -41,9 +41,9 @@ router.post('/', requireAuth, requireRole('admin'), async (req: AuthRequest, res
 router.patch('/:id', requireAuth, requireRole('admin'), async (req: AuthRequest, res) => {
   const id = String(req.params.id);
   const existing = await db.get<any>(
-    'SELECT * FROM workflow_rules WHERE id = ? AND agency_id = ?',
+    'SELECT * FROM workflow_rules WHERE id = ? AND organization_id = ?',
     id,
-    req.user!.agency_id
+    req.user!.organization_id
   );
   if (!existing) {
     res.status(404).json({ error: 'Workflow rule not found' });
@@ -54,7 +54,7 @@ router.patch('/:id', requireAuth, requireRole('admin'), async (req: AuthRequest,
   await db.run(
     `UPDATE workflow_rules SET
       name = ?, trigger_type = ?, trigger_config = ?, action_type = ?, action_config = ?, is_enabled = ?
-     WHERE id = ? AND agency_id = ?`,
+     WHERE id = ? AND organization_id = ?`,
     b.name !== undefined ? String(b.name).trim() : existing.name,
     b.trigger_type ?? existing.trigger_type,
     b.trigger_config !== undefined
@@ -70,19 +70,19 @@ router.patch('/:id', requireAuth, requireRole('admin'), async (req: AuthRequest,
       : existing.action_config,
     b.is_enabled !== undefined ? (b.is_enabled ? 1 : 0) : existing.is_enabled,
     id,
-    req.user!.agency_id
+    req.user!.organization_id
   );
 
   res.json({ ok: true });
 });
 
 router.post('/evaluate', requireAuth, requireRole('member'), async (req: AuthRequest, res) => {
-  const triggered = await evaluateTimeWorkflows(req.user!.agency_id);
+  const triggered = await evaluateTimeWorkflows(req.user!.organization_id);
   res.json({ ok: true, triggered });
 });
 
 router.delete('/:id', requireAuth, requireRole('admin'), async (req: AuthRequest, res) => {
-  await db.run('DELETE FROM workflow_rules WHERE id = ? AND agency_id = ?', String(req.params.id), req.user!.agency_id);
+  await db.run('DELETE FROM workflow_rules WHERE id = ? AND organization_id = ?', String(req.params.id), req.user!.organization_id);
   res.json({ ok: true });
 });
 

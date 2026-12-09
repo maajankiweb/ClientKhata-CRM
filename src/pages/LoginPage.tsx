@@ -18,8 +18,8 @@ export function LoginPage({ mode = 'login', onNavigate }: LoginPageProps) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
 
-  // Register Agency state
-  const [agencyName, setAgencyName] = useState('');
+  // Register Organization state
+  const [organizationName, setOrganizationName] = useState('');
   const [ownerName, setOwnerName] = useState('');
   const [regEmail, setRegEmail] = useState('');
   const [phone, setPhone] = useState('');
@@ -82,7 +82,7 @@ export function LoginPage({ mode = 'login', onNavigate }: LoginPageProps) {
     setLoading(true);
     try {
       await register({
-        agency_name: agencyName.trim(),
+        organization_name: organizationName.trim(),
         owner_name: ownerName.trim(),
         email: regEmail.trim(),
         phone: phone.trim(),
@@ -154,7 +154,7 @@ export function LoginPage({ mode = 'login', onNavigate }: LoginPageProps) {
             </div>
             <div>
               <h1 className="text-xl font-bold text-slate-900 dark:text-white">ClientKhata CRM</h1>
-              <p className="text-xs text-slate-500 dark:text-slate-400">Private Agency Workspace</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">Private Organization Workspace</p>
             </div>
           </div>
           {onNavigate && (
@@ -190,7 +190,7 @@ export function LoginPage({ mode = 'login', onNavigate }: LoginPageProps) {
                   : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
               }`}
             >
-              Create Agency
+              Create Organization
             </button>
           </div>
         )}
@@ -276,13 +276,13 @@ export function LoginPage({ mode = 'login', onNavigate }: LoginPageProps) {
         {view === 'register' && (
           <form onSubmit={handleRegister} className="space-y-3.5">
             <div>
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">Agency Name *</label>
+              <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">Organization Name *</label>
               <div className="relative">
                 <Building2 className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
                 <input
                   type="text"
-                  value={agencyName}
-                  onChange={(e) => setAgencyName(e.target.value)}
+                  value={organizationName}
+                  onChange={(e) => setOrganizationName(e.target.value)}
                   placeholder="e.g. Maajanki Web Tech"
                   required
                   className="w-full pl-9 pr-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm outline-none focus:border-indigo-500"
@@ -330,7 +330,7 @@ export function LoginPage({ mode = 'login', onNavigate }: LoginPageProps) {
                   type="email"
                   value={regEmail}
                   onChange={(e) => setRegEmail(e.target.value)}
-                  placeholder="founder@youragency.com"
+                  placeholder="founder@company.com"
                   autoComplete="email"
                   required
                   className="w-full pl-9 pr-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm outline-none focus:border-indigo-500"
@@ -376,7 +376,7 @@ export function LoginPage({ mode = 'login', onNavigate }: LoginPageProps) {
               disabled={loading}
               className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold shadow-sm transition cursor-pointer disabled:opacity-50"
             >
-              {loading ? 'Creating Workspace...' : 'Create Agency Workspace'}
+              {loading ? 'Creating Workspace...' : 'Create Organization Workspace'}
               <ArrowRight className="w-4 h-4" />
             </button>
           </form>
@@ -405,7 +405,7 @@ export function LoginPage({ mode = 'login', onNavigate }: LoginPageProps) {
                   type="email"
                   value={forgotEmail}
                   onChange={(e) => setForgotEmail(e.target.value)}
-                  placeholder="you@youragency.com"
+                  placeholder="you@company.com"
                   required
                   className="w-full pl-9 pr-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm outline-none focus:border-indigo-500"
                 />
@@ -433,7 +433,7 @@ export function LoginPage({ mode = 'login', onNavigate }: LoginPageProps) {
             </button>
             <div>
               <h2 className="text-base font-semibold text-slate-900 dark:text-white">Set New Password</h2>
-              <p className="text-xs text-slate-500 mt-0.5">Choose a strong new password for your agency account.</p>
+              <p className="text-xs text-slate-500 mt-0.5">Choose a strong new password for your organization account.</p>
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">Reset Token</label>

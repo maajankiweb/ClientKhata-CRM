@@ -5,10 +5,10 @@ import { requireAuth, requireRole, type AuthRequest } from '../auth.js';
 const router = Router();
 
 router.get('/', requireAuth, async (req: AuthRequest, res) => {
-  const agencyId = req.user!.agency_id;
+  const organizationId = req.user!.organization_id;
   const { activeOnly = '', category = '', search = '' } = req.query as Record<string, string>;
-  const where: string[] = ['agency_id = ?'];
-  const params: any[] = [agencyId];
+  const where: string[] = ['organization_id = ?'];
+  const params: any[] = [organizationId];
 
   if (activeOnly === '1') where.push('is_active = 1');
   if (category) {
@@ -33,8 +33,8 @@ router.post('/', requireAuth, requireRole('member'), async (req: AuthRequest, re
   }
 
   const result = await db.run(
-    'INSERT INTO services (agency_id, name, description, default_price, tax_pct, category, is_active) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    req.user!.agency_id,
+    'INSERT INTO services (organization_id, name, description, default_price, tax_pct, category, is_active) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    req.user!.organization_id,
     String(b.name).trim(),
     b.description || null,
     Math.max(0, Math.round(Number(b.default_price || 0))),
@@ -49,8 +49,8 @@ router.post('/', requireAuth, requireRole('member'), async (req: AuthRequest, re
 
 router.patch('/:id', requireAuth, requireRole('member'), async (req: AuthRequest, res) => {
   const id = String(req.params.id);
-  const agencyId = req.user!.agency_id;
-  const existing = await db.get<any>('SELECT * FROM services WHERE id = ? AND agency_id = ?', id, agencyId);
+  const organizationId = req.user!.organization_id;
+  const existing = await db.get<any>('SELECT * FROM services WHERE id = ? AND organization_id = ?', id, organizationId);
   if (!existing) {
     res.status(404).json({ error: 'Service not found' });
     return;
@@ -58,7 +58,7 @@ router.patch('/:id', requireAuth, requireRole('member'), async (req: AuthRequest
 
   const b = req.body || {};
   await db.run(
-    'UPDATE services SET name = ?, description = ?, default_price = ?, tax_pct = ?, category = ?, is_active = ? WHERE id = ? AND agency_id = ?',
+    'UPDATE services SET name = ?, description = ?, default_price = ?, tax_pct = ?, category = ?, is_active = ? WHERE id = ? AND organization_id = ?',
     b.name !== undefined ? String(b.name).trim() : existing.name,
     b.description !== undefined ? b.description || null : existing.description,
     b.default_price !== undefined ? Math.max(0, Math.round(Number(b.default_price || 0))) : existing.default_price,
@@ -66,14 +66,14 @@ router.patch('/:id', requireAuth, requireRole('member'), async (req: AuthRequest
     b.category !== undefined ? String(b.category).trim() || 'General' : existing.category,
     b.is_active !== undefined ? (b.is_active ? 1 : 0) : existing.is_active,
     id,
-    agencyId
+    organizationId
   );
 
   res.json({ ok: true });
 });
 
 router.delete('/:id', requireAuth, requireRole('manager'), async (req: AuthRequest, res) => {
-  await db.run('DELETE FROM services WHERE id = ? AND agency_id = ?', String(req.params.id), req.user!.agency_id);
+  await db.run('DELETE FROM services WHERE id = ? AND organization_id = ?', String(req.params.id), req.user!.organization_id);
   res.json({ ok: true });
 });
 

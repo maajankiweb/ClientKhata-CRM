@@ -203,7 +203,7 @@ export function Layout({
           <div className={`min-w-0 hidden ${collapsed ? '' : 'lg:block'}`}>
             <div className="font-bold text-sm tracking-tight text-slate-900 dark:text-white truncate">ClientKhata</div>
             <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-              {user?.agency_name || 'Agency Workspace'}
+              {user?.organization_name || 'Organization Workspace'}
             </div>
           </div>
         </div>
@@ -341,7 +341,7 @@ export function Layout({
               </div>
               <div className="min-w-0">
                 <div className="text-sm font-bold text-slate-900 dark:text-white truncate">{currentPageTitle}</div>
-                <div className="text-[11px] text-slate-500 truncate">{user?.agency_name}</div>
+                <div className="text-[11px] text-slate-500 truncate">{user?.organization_name}</div>
               </div>
             </div>
 
@@ -433,7 +433,7 @@ export function Layout({
                 className="inline-flex items-center gap-1 hover:text-indigo-600 dark:hover:text-indigo-400 transition"
               >
                 <Home className="w-3.5 h-3.5" />
-                <span className="font-medium">{user?.agency_name || 'ClientKhata'}</span>
+                <span className="font-medium">{user?.organization_name || 'ClientKhata'}</span>
               </a>
               {getBreadcrumbs(activePage, selectedClientId).map((crumb, idx, arr) => {
                 const isLast = idx === arr.length - 1;
@@ -539,7 +539,7 @@ export function Layout({
         open={moreOpen}
         onClose={() => setMoreOpen(false)}
         title="More Modules & Settings"
-        subtitle={user?.agency_name || 'ClientKhata Workspace'}
+        subtitle={user?.organization_name || 'ClientKhata Workspace'}
       >
         <div className="space-y-5">
           <div>

@@ -139,11 +139,11 @@ export function WorkflowsPage() {
   };
 
   const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3001';
-  const agencyParam = user?.agency_id ? `?agency=${user.agency_id}` : '';
-  const formUrl = `${origin}/lead-form${agencyParam}`;
+  const orgParam = user?.organization_id ? `?org=${user.organization_id}` : '';
+  const formUrl = `${origin}/lead-form${orgParam}`;
   const iframeSnippet = `<iframe src="${formUrl}" width="100%" height="620" style="border:0;border-radius:12px;" title="Contact Form"></iframe>`;
   const htmlSnippet = `<form action="${origin}/api/public/lead" method="POST">
-  <input type="hidden" name="agency_id" value="${user?.agency_id || ''}" />
+  <input type="hidden" name="organization_id" value="${user?.organization_id || ''}" />
   <div style="position:absolute;left:-9999px;"><input name="company_website_hp" tabindex="-1" autocomplete="off" /></div>
   <input name="name" placeholder="Full Name" required />
   <input name="business_name" placeholder="Company" />

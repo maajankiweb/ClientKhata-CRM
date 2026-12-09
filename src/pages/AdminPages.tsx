@@ -64,7 +64,7 @@ export function TeamPage() {
       <div>
         <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Team & Role Management</h1>
         <p className="text-sm text-slate-500">
-          Workspace: <span className="font-semibold text-slate-700 dark:text-slate-300">{currentUser?.agency_name || 'Your Agency'}</span> — Roles:{' '}
+          Workspace: <span className="font-semibold text-slate-700 dark:text-slate-300">{currentUser?.organization_name || 'Your Organization'}</span> — Roles:{' '}
           <code className="font-mono text-xs">admin</code>, <code className="font-mono text-xs">manager</code>, <code className="font-mono text-xs">member</code>, <code className="font-mono text-xs">viewer</code>.
         </p>
       </div>
@@ -553,12 +553,12 @@ export function SettingsPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Settings, Backup & Data</h1>
-        <p className="text-sm text-slate-500">Manage agency settings, custom client statuses, spreadsheet import/export, and SQLite backup/restore.</p>
+        <p className="text-sm text-slate-500">Manage organization settings, custom client statuses, spreadsheet import/export, and backup/restore.</p>
       </div>
 
       <form onSubmit={saveSettings} className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-4 text-xs">
         <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold">Agency Settings</h2>
+          <h2 className="text-sm font-semibold">Organization Settings</h2>
           {savedMsg && <span className="text-emerald-600 font-medium">{savedMsg}</span>}
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -614,7 +614,7 @@ export function SettingsPage() {
           <div>
             <label className="block font-medium mb-1">From Name & Email</label>
             <div className="flex gap-2">
-              <input placeholder="Agency Name" value={settings.smtp_from_name || ''} onChange={(e) => setSettings({ ...settings, smtp_from_name: e.target.value })} className="w-1/2 px-2.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800" />
+              <input placeholder="Organization Name" value={settings.smtp_from_name || ''} onChange={(e) => setSettings({ ...settings, smtp_from_name: e.target.value })} className="w-1/2 px-2.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800" />
               <input placeholder="hello@domain.com" value={settings.smtp_from_email || ''} onChange={(e) => setSettings({ ...settings, smtp_from_email: e.target.value })} className="w-1/2 px-2.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800" />
             </div>
           </div>

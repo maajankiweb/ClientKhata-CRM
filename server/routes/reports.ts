@@ -15,15 +15,15 @@ interface ReportFilters {
   groupBy?: string;
 }
 
-async function executeReportQuery(f: ReportFilters, agencyId: number) {
+async function executeReportQuery(f: ReportFilters, organizationId: number) {
   const entity = f.entity || 'clients';
   const where: string[] = [];
   const params: any[] = [];
   let rows: any[] = [];
 
   if (entity === 'clients') {
-    where.push('c.agency_id = ?');
-    params.push(agencyId);
+    where.push('c.organization_id = ?');
+    params.push(organizationId);
     where.push('c.archived = 0');
     if (f.dateFrom) { where.push('date(c.created_at) >= ?'); params.push(f.dateFrom); }
     if (f.dateTo) { where.push('date(c.created_at) <= ?'); params.push(f.dateTo); }
@@ -43,8 +43,8 @@ async function executeReportQuery(f: ReportFilters, agencyId: number) {
       ...params
     );
   } else if (entity === 'deals') {
-    where.push('d.agency_id = ?');
-    params.push(agencyId);
+    where.push('d.organization_id = ?');
+    params.push(organizationId);
     if (f.dateFrom) { where.push('date(d.created_at) >= ?'); params.push(f.dateFrom); }
     if (f.dateTo) { where.push('date(d.created_at) <= ?'); params.push(f.dateTo); }
     if (f.source) { where.push('c.source = ?'); params.push(f.source); }
@@ -64,8 +64,8 @@ async function executeReportQuery(f: ReportFilters, agencyId: number) {
       ...params
     );
   } else if (entity === 'projects') {
-    where.push('p.agency_id = ?');
-    params.push(agencyId);
+    where.push('p.organization_id = ?');
+    params.push(organizationId);
     if (f.dateFrom) { where.push('COALESCE(p.start_date, date(p.created_at)) >= ?'); params.push(f.dateFrom); }
     if (f.dateTo) { where.push('COALESCE(p.start_date, date(p.created_at)) <= ?'); params.push(f.dateTo); }
     if (f.source) { where.push('c.source = ?'); params.push(f.source); }
@@ -85,8 +85,8 @@ async function executeReportQuery(f: ReportFilters, agencyId: number) {
       ...params
     );
   } else if (entity === 'payments') {
-    where.push('pay.agency_id = ?');
-    params.push(agencyId);
+    where.push('pay.organization_id = ?');
+    params.push(organizationId);
     if (f.dateFrom) { where.push('COALESCE(pay.paid_on, date(pay.created_at)) >= ?'); params.push(f.dateFrom); }
     if (f.dateTo) { where.push('COALESCE(pay.paid_on, date(pay.created_at)) <= ?'); params.push(f.dateTo); }
     if (f.source) { where.push('c.source = ?'); params.push(f.source); }
@@ -104,8 +104,8 @@ async function executeReportQuery(f: ReportFilters, agencyId: number) {
       ...params
     );
   } else if (entity === 'tasks') {
-    where.push('t.agency_id = ?');
-    params.push(agencyId);
+    where.push('t.organization_id = ?');
+    params.push(organizationId);
     if (f.dateFrom) { where.push('COALESCE(t.due_date, date(t.created_at)) >= ?'); params.push(f.dateFrom); }
     if (f.dateTo) { where.push('COALESCE(t.due_date, date(t.created_at)) <= ?'); params.push(f.dateTo); }
     if (f.status) { where.push('t.status = ?'); params.push(f.status); }
@@ -122,8 +122,8 @@ async function executeReportQuery(f: ReportFilters, agencyId: number) {
       ...params
     );
   } else if (entity === 'invoices') {
-    where.push('i.agency_id = ?');
-    params.push(agencyId);
+    where.push('i.organization_id = ?');
+    params.push(organizationId);
     if (f.dateFrom) { where.push('i.issue_date >= ?'); params.push(f.dateFrom); }
     if (f.dateTo) { where.push('i.issue_date <= ?'); params.push(f.dateTo); }
     if (f.status) { where.push('i.status = ?'); params.push(f.status); }
@@ -170,16 +170,16 @@ router.get('/', requireAuth, async (req: AuthRequest, res) => {
   const reports = await db.all(
     `SELECT r.*, u.name AS creator_name
      FROM saved_reports r LEFT JOIN users u ON u.id = r.created_by
-     WHERE r.agency_id = ?
+     WHERE r.organization_id = ?
      ORDER BY r.id DESC`,
-    req.user!.agency_id
+    req.user!.organization_id
   );
   res.json({ reports });
 });
 
 router.post('/run', requireAuth, async (req: AuthRequest, res) => {
   const filters: ReportFilters = req.body || {};
-  res.json(await executeReportQuery(filters, req.user!.agency_id));
+  res.json(await executeReportQuery(filters, req.user!.organization_id));
 });
 
 router.post('/', requireAuth, requireRole('member'), async (req: AuthRequest, res) => {
@@ -189,8 +189,8 @@ router.post('/', requireAuth, requireRole('member'), async (req: AuthRequest, re
     return;
   }
   const result = await db.run(
-    'INSERT INTO saved_reports (agency_id, name, entity, filters_json, chart_type, group_by, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    req.user!.agency_id,
+    'INSERT INTO saved_reports (organization_id, name, entity, filters_json, chart_type, group_by, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    req.user!.organization_id,
     String(b.name).trim(),
     b.entity || 'clients',
     JSON.stringify(b.filters || {}),
@@ -203,7 +203,7 @@ router.post('/', requireAuth, requireRole('member'), async (req: AuthRequest, re
 });
 
 router.delete('/:id', requireAuth, requireRole('member'), async (req: AuthRequest, res) => {
-  await db.run('DELETE FROM saved_reports WHERE id = ? AND agency_id = ?', String(req.params.id), req.user!.agency_id);
+  await db.run('DELETE FROM saved_reports WHERE id = ? AND organization_id = ?', String(req.params.id), req.user!.organization_id);
   res.json({ ok: true });
 });
 
@@ -220,7 +220,7 @@ router.get('/export', requireAuth, async (req: AuthRequest, res) => {
       assigned_to: q.assigned_to || '',
       groupBy: q.groupBy || 'status',
     },
-    req.user!.agency_id
+    req.user!.organization_id
   );
 
   const ws = XLSX.utils.json_to_sheet(result.rows);

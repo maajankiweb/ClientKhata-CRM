@@ -65,22 +65,22 @@ function clearSessionCookie(req: Request, res: Response) {
   });
 }
 
-async function seedAgencyDefaults(agencyId: number, agencyName: string) {
+async function seedOrganizationDefaults(organizationId: number, organizationName: string) {
   await db.run(
-    'INSERT OR IGNORE INTO agency_settings (agency_id, key, value) VALUES (?, ?, ?)',
-    agencyId,
+    'INSERT OR IGNORE INTO organization_settings (organization_id, key, value) VALUES (?, ?, ?)',
+    organizationId,
     'company_name',
-    agencyName
+    organizationName
   );
   await db.run(
-    'INSERT OR IGNORE INTO agency_settings (agency_id, key, value) VALUES (?, ?, ?)',
-    agencyId,
+    'INSERT OR IGNORE INTO organization_settings (organization_id, key, value) VALUES (?, ?, ?)',
+    organizationId,
     'currency',
     'INR'
   );
   await db.run(
-    'INSERT OR IGNORE INTO agency_settings (agency_id, key, value) VALUES (?, ?, ?)',
-    agencyId,
+    'INSERT OR IGNORE INTO organization_settings (organization_id, key, value) VALUES (?, ?, ?)',
+    organizationId,
     'country_code',
     '91'
   );
@@ -93,8 +93,8 @@ async function seedAgencyDefaults(agencyId: number, agencyName: string) {
   ];
   for (const [name, trig, tCfg, act, aCfg] of defaultRules) {
     await db.run(
-      'INSERT OR IGNORE INTO workflow_rules (agency_id, name, trigger_type, trigger_config, action_type, action_config, is_enabled, is_default) VALUES (?, ?, ?, ?, ?, ?, 1, 1)',
-      agencyId,
+      'INSERT OR IGNORE INTO workflow_rules (organization_id, name, trigger_type, trigger_config, action_type, action_config, is_enabled, is_default) VALUES (?, ?, ?, ?, ?, ?, 1, 1)',
+      organizationId,
       name,
       trig,
       tCfg,
@@ -111,15 +111,15 @@ router.post('/register', async (req, res) => {
     return;
   }
   const b = req.body || {};
-  const agencyName = String(b.agency_name || '').trim();
+  const organizationName = String(b.organization_name ?? b.agency_name ?? '').trim();
   const ownerName = String(b.owner_name || '').trim();
   const email = String(b.email || '').trim().toLowerCase();
   const phoneRaw = String(b.phone || '').trim();
   const password = String(b.password || '');
   const confirmPassword = String(b.confirm_password ?? password);
 
-  if (!agencyName) {
-    res.status(400).json({ error: 'Agency Name is required' });
+  if (!organizationName) {
+    res.status(400).json({ error: 'Organization Name is required' });
     return;
   }
   if (!ownerName) {
@@ -154,22 +154,22 @@ router.post('/register', async (req, res) => {
     return;
   }
 
-  const countBefore = await db.get<{ c: number }>('SELECT COUNT(*) as c FROM agencies');
-  const isFirstAgency = (countBefore?.c || 0) === 0;
+  const countBefore = await db.get<{ c: number }>('SELECT COUNT(*) as c FROM organizations');
+  const isFirstOrganization = (countBefore?.c || 0) === 0;
 
   const created = await db.transaction(async (tx) => {
-    const agRes = await tx.run(
-      'INSERT INTO agencies (name, owner_name, email, phone) VALUES (?, ?, ?, ?)',
-      agencyName,
+    const orgRes = await tx.run(
+      'INSERT INTO organizations (name, owner_name, email, phone) VALUES (?, ?, ?, ?)',
+      organizationName,
       ownerName,
       email,
       normalizedPhone
     );
-    const agencyId = agRes.lastInsertRowid;
+    const organizationId = orgRes.lastInsertRowid;
 
     const uRes = await tx.run(
-      'INSERT INTO users (agency_id, name, email, phone, password_hash, role, active) VALUES (?, ?, ?, ?, ?, ?, 1)',
-      agencyId,
+      'INSERT INTO users (organization_id, name, email, phone, password_hash, role, active) VALUES (?, ?, ?, ?, ?, ?, 1)',
+      organizationId,
       ownerName,
       email,
       normalizedPhone,
@@ -178,8 +178,8 @@ router.post('/register', async (req, res) => {
     );
     const userId = uRes.lastInsertRowid;
 
-    // Preserve any legacy Excel-imported records (agency_id IS NULL) into the first registered local agency only
-    if (isFirstAgency) {
+    // Preserve any legacy Excel-imported records (organization_id IS NULL) into the first registered local organization only
+    if (isFirstOrganization) {
       const legacyTables = [
         'clients',
         'projects',
@@ -195,28 +195,29 @@ router.post('/register', async (req, res) => {
         'invoices',
         'saved_reports',
         'workflow_notifications',
+        'notifications',
         'tickets',
         'email_log',
       ];
       for (const tbl of legacyTables) {
-        await tx.run(`UPDATE ${tbl} SET agency_id = ? WHERE agency_id IS NULL`, agencyId);
+        await tx.run(`UPDATE ${tbl} SET organization_id = ? WHERE organization_id IS NULL`, organizationId);
       }
-      await tx.run("UPDATE clients SET assigned_to = ? WHERE agency_id = ? AND assigned_to IS NULL", userId, agencyId);
+      await tx.run("UPDATE clients SET assigned_to = ? WHERE organization_id = ? AND assigned_to IS NULL", userId, organizationId);
     }
 
-    return { agencyId, userId };
+    return { organizationId, userId };
   });
 
-  await seedAgencyDefaults(created.agencyId, agencyName);
+  await seedOrganizationDefaults(created.organizationId, organizationName);
 
-  const token = await createSession(created.userId, created.agencyId);
+  const token = await createSession(created.userId, created.organizationId);
   setSessionCookie(req, res, token);
   res.status(201).json({
     token,
     user: {
       id: created.userId,
-      agency_id: created.agencyId,
-      agency_name: agencyName,
+      organization_id: created.organizationId,
+      organization_name: organizationName,
       name: ownerName,
       email,
       phone: normalizedPhone,
@@ -239,26 +240,26 @@ router.post('/login', async (req, res) => {
   }
 
   const user = await db.get<any>(
-    `SELECT u.*, a.name AS agency_name
+    `SELECT u.*, o.name AS organization_name
      FROM users u
-     LEFT JOIN agencies a ON a.id = u.agency_id
+     LEFT JOIN organizations o ON o.id = u.organization_id
      WHERE LOWER(u.email) = LOWER(?)`,
     String(email).trim()
   );
-  if (!user || !user.active || !user.agency_id || !verifyPassword(String(password), user.password_hash)) {
+  if (!user || !user.active || !user.organization_id || !verifyPassword(String(password), user.password_hash)) {
     res.status(401).json({ error: 'Invalid email or password' });
     return;
   }
 
   resetAuthRateLimit(req, 'login');
-  const token = await createSession(user.id, user.agency_id);
+  const token = await createSession(user.id, user.organization_id);
   setSessionCookie(req, res, token);
   res.json({
     token,
     user: {
       id: user.id,
-      agency_id: user.agency_id,
-      agency_name: user.agency_name,
+      organization_id: user.organization_id,
+      organization_name: user.organization_name,
       name: user.name,
       email: user.email,
       phone: user.phone,
@@ -285,8 +286,8 @@ router.post('/forgot-password', async (req, res) => {
   }
 
   const user = await db.get<any>(
-    `SELECT u.id, u.agency_id, u.name, u.email, a.name AS agency_name
-     FROM users u JOIN agencies a ON a.id = u.agency_id
+    `SELECT u.id, u.organization_id, u.name, u.email, o.name AS organization_name
+     FROM users u JOIN organizations o ON o.id = u.organization_id
      WHERE LOWER(u.email) = LOWER(?) AND u.active = 1`,
     email
   );
@@ -310,10 +311,10 @@ router.post('/forgot-password', async (req, res) => {
     expiresAt
   );
 
-  // Check agency SMTP first, then global env SMTP
+  // Check organization SMTP first, then global env SMTP
   const smtpRows = await db.all<{ key: string; value: string }>(
-    "SELECT key, value FROM agency_settings WHERE agency_id = ? AND key LIKE 'smtp_%'",
-    user.agency_id
+    "SELECT key, value FROM organization_settings WHERE organization_id = ? AND key LIKE 'smtp_%'",
+    user.organization_id
   );
   const smtp: Record<string, string> = {};
   for (const r of smtpRows) smtp[r.key] = r.value || '';
@@ -335,7 +336,7 @@ router.post('/forgot-password', async (req, res) => {
         auth: smtpUser && smtpPass ? { user: smtpUser, pass: smtpPass } : undefined,
       });
       await transporter.sendMail({
-        from: `"${user.agency_name || 'ClientKhata'}" <${fromEmail}>`,
+        from: `"${user.organization_name || 'ClientKhata'}" <${fromEmail}>`,
         to: user.email,
         subject: 'Reset your ClientKhata password',
         text: `Hello ${user.name},\n\nUse the link below to reset your ClientKhata password (valid for 30 minutes):\n${resetUrl}\n\nReset Token: ${rawToken}\n`,
@@ -361,7 +362,7 @@ router.post('/forgot-password', async (req, res) => {
   res.json({
     ok: true,
     sentViaEmail: false,
-    message: 'SMTP is not configured for this workspace. Please ask your agency admin to update your password in Team Management or configure SMTP in Settings.',
+    message: 'SMTP is not configured for this workspace. Please ask your organization admin to update your password in Team Management or configure SMTP in Settings.',
   });
 });
 
@@ -432,8 +433,8 @@ router.get('/me', requireAuth, (req: AuthRequest, res) => {
 
 router.get('/users', requireAuth, async (req: AuthRequest, res) => {
   const users = await db.all(
-    'SELECT id, agency_id, name, email, phone, role, active, created_at FROM users WHERE agency_id = ? ORDER BY id ASC',
-    req.user!.agency_id
+    'SELECT id, organization_id, name, email, phone, role, active, created_at FROM users WHERE organization_id = ? ORDER BY id ASC',
+    req.user!.organization_id
   );
   res.json({ users });
 });
@@ -456,8 +457,8 @@ router.post('/users', requireAuth, requireRole('admin'), async (req: AuthRequest
   }
 
   const result = await db.run(
-    'INSERT INTO users (agency_id, name, email, phone, password_hash, role, active) VALUES (?, ?, ?, ?, ?, ?, 1)',
-    req.user!.agency_id,
+    'INSERT INTO users (organization_id, name, email, phone, password_hash, role, active) VALUES (?, ?, ?, ?, ?, ?, 1)',
+    req.user!.organization_id,
     String(name).trim(),
     String(email).trim().toLowerCase(),
     normalizePhone(phone),
@@ -471,21 +472,21 @@ router.post('/users', requireAuth, requireRole('admin'), async (req: AuthRequest
 router.patch('/users/:id', requireAuth, requireRole('admin'), async (req: AuthRequest, res) => {
   const id = String(req.params.id);
   const { name, role, active, password, phone } = req.body || {};
-  const user = await db.get<any>('SELECT * FROM users WHERE id = ? AND agency_id = ?', id, req.user!.agency_id);
+  const user = await db.get<any>('SELECT * FROM users WHERE id = ? AND organization_id = ?', id, req.user!.organization_id);
   if (!user) {
     res.status(404).json({ error: 'User not found' });
     return;
   }
   const safeRole: Role = role && ALLOWED_ROLES.includes(role) ? role : user.role;
   await db.run(
-    'UPDATE users SET name = ?, phone = ?, role = ?, active = ?, password_hash = ? WHERE id = ? AND agency_id = ?',
+    'UPDATE users SET name = ?, phone = ?, role = ?, active = ?, password_hash = ? WHERE id = ? AND organization_id = ?',
     name ?? user.name,
     phone !== undefined ? normalizePhone(phone) : user.phone,
     safeRole,
     active !== undefined ? (active ? 1 : 0) : user.active,
     password ? hashPassword(String(password)) : user.password_hash,
     id,
-    req.user!.agency_id
+    req.user!.organization_id
   );
   res.json({ ok: true });
 });

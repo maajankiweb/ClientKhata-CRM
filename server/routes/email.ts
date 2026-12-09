@@ -5,10 +5,10 @@ import { requireAuth, requireRole, type AuthRequest } from '../auth.js';
 
 const router = Router();
 
-async function getSmtpConfig(agencyId: number) {
+async function getSmtpConfig(organizationId: number) {
   const rows = await db.all<{ key: string; value: string }>(
-    "SELECT key, value FROM agency_settings WHERE agency_id = ? AND (key LIKE 'smtp_%' OR key = 'company_name')",
-    agencyId
+    "SELECT key, value FROM organization_settings WHERE organization_id = ? AND (key LIKE 'smtp_%' OR key = 'company_name')",
+    organizationId
   );
   const cfg: Record<string, string> = {};
   for (const r of rows) cfg[r.key] = r.value || '';
@@ -31,8 +31,8 @@ function buildTransporter(cfg: Record<string, string>) {
 
 router.get('/templates', requireAuth, async (req: AuthRequest, res) => {
   const templates = await db.all(
-    'SELECT * FROM email_templates WHERE agency_id IS NULL OR agency_id = ? ORDER BY id ASC',
-    req.user!.agency_id
+    'SELECT * FROM email_templates WHERE organization_id IS NULL OR organization_id = ? ORDER BY id ASC',
+    req.user!.organization_id
   );
   res.json({ templates });
 });
@@ -45,8 +45,8 @@ router.post('/templates', requireAuth, requireRole('member'), async (req: AuthRe
   }
   try {
     const result = await db.run(
-      'INSERT INTO email_templates (agency_id, name, category, subject, body, is_active) VALUES (?, ?, ?, ?, ?, 1)',
-      req.user!.agency_id,
+      'INSERT INTO email_templates (organization_id, name, category, subject, body, is_active) VALUES (?, ?, ?, ?, ?, 1)',
+      req.user!.organization_id,
       String(b.name).trim(),
       b.category || 'General',
       String(b.subject).trim(),
@@ -60,14 +60,14 @@ router.post('/templates', requireAuth, requireRole('member'), async (req: AuthRe
 });
 
 router.delete('/templates/:id', requireAuth, requireRole('manager'), async (req: AuthRequest, res) => {
-  await db.run('DELETE FROM email_templates WHERE id = ? AND agency_id = ?', String(req.params.id), req.user!.agency_id);
+  await db.run('DELETE FROM email_templates WHERE id = ? AND organization_id = ?', String(req.params.id), req.user!.organization_id);
   res.json({ ok: true });
 });
 
 router.get('/logs', requireAuth, async (req: AuthRequest, res) => {
   const { client_id = '' } = req.query as Record<string, string>;
-  const whereParts = ['e.agency_id = ?'];
-  const params: any[] = [req.user!.agency_id];
+  const whereParts = ['e.organization_id = ?'];
+  const params: any[] = [req.user!.organization_id];
   if (client_id) {
     whereParts.push('e.client_id = ?');
     params.push(Number(client_id));
@@ -87,18 +87,18 @@ router.get('/logs', requireAuth, async (req: AuthRequest, res) => {
 });
 
 router.get('/smtp-status', requireAuth, async (req: AuthRequest, res) => {
-  const cfg = await getSmtpConfig(req.user!.agency_id);
+  const cfg = await getSmtpConfig(req.user!.organization_id);
   res.json({
     configured: Boolean(cfg.smtp_host && (cfg.smtp_from_email || cfg.smtp_user)),
     host: cfg.smtp_host || '',
     port: cfg.smtp_port || '587',
     fromEmail: cfg.smtp_from_email || cfg.smtp_user || '',
-    fromName: cfg.smtp_from_name || cfg.company_name || req.user!.agency_name || 'ClientKhata',
+    fromName: cfg.smtp_from_name || cfg.company_name || req.user!.organization_name || 'ClientKhata',
   });
 });
 
 router.post('/test-smtp', requireAuth, requireRole('admin'), async (req: AuthRequest, res) => {
-  const cfg = await getSmtpConfig(req.user!.agency_id);
+  const cfg = await getSmtpConfig(req.user!.organization_id);
   if (!cfg.smtp_host) {
     res.status(400).json({ error: 'SMTP host is not configured in Settings.' });
     return;
@@ -113,7 +113,7 @@ router.post('/test-smtp', requireAuth, requireRole('admin'), async (req: AuthReq
 });
 
 router.post('/send', requireAuth, requireRole('member'), async (req: AuthRequest, res) => {
-  const agencyId = req.user!.agency_id;
+  const organizationId = req.user!.organization_id;
   const b = req.body || {};
   const clientId = Number(b.client_id || 0);
   const toEmail = String(b.to_email || '').trim();
@@ -129,20 +129,20 @@ router.post('/send', requireAuth, requireRole('member'), async (req: AuthRequest
     return;
   }
 
-  const client = await db.get('SELECT id FROM clients WHERE id = ? AND agency_id = ?', clientId, agencyId);
+  const client = await db.get('SELECT id FROM clients WHERE id = ? AND organization_id = ?', clientId, organizationId);
   if (!client) {
     res.status(404).json({ error: 'Client not found' });
     return;
   }
 
-  const cfg = await getSmtpConfig(agencyId);
+  const cfg = await getSmtpConfig(organizationId);
   if (!cfg.smtp_host) {
     res.status(400).json({ error: 'SMTP is not configured yet. Add your SMTP host, port, and credentials in Settings.' });
     return;
   }
 
   const fromEmail = cfg.smtp_from_email || cfg.smtp_user;
-  const fromName = cfg.smtp_from_name || cfg.company_name || req.user!.agency_name || 'ClientKhata';
+  const fromName = cfg.smtp_from_name || cfg.company_name || req.user!.organization_name || 'ClientKhata';
 
   try {
     const transporter = buildTransporter(cfg);
@@ -154,8 +154,8 @@ router.post('/send', requireAuth, requireRole('member'), async (req: AuthRequest
     });
 
     await db.run(
-      'INSERT INTO email_log (agency_id, client_id, template_id, to_email, subject, body, status, sent_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-      agencyId,
+      'INSERT INTO email_log (organization_id, client_id, template_id, to_email, subject, body, status, sent_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      organizationId,
       clientId,
       b.template_id ? Number(b.template_id) : null,
       toEmail,
@@ -166,20 +166,20 @@ router.post('/send', requireAuth, requireRole('member'), async (req: AuthRequest
     );
 
     await db.run(
-      'INSERT INTO activities (agency_id, client_id, type, text, created_by) VALUES (?, ?, ?, ?, ?)',
-      agencyId,
+      'INSERT INTO activities (organization_id, client_id, type, text, created_by) VALUES (?, ?, ?, ?, ?)',
+      organizationId,
       clientId,
       'Email',
       `Sent email to ${toEmail}: "${subject}"`,
       req.user?.id || null
     );
-    await db.run("UPDATE clients SET last_contact_date = date('now') WHERE id = ? AND agency_id = ?", clientId, agencyId);
+    await db.run("UPDATE clients SET last_contact_date = date('now') WHERE id = ? AND organization_id = ?", clientId, organizationId);
 
     res.json({ ok: true, message: `Email sent to ${toEmail} and logged to activity timeline.` });
   } catch (err: any) {
     await db.run(
-      'INSERT INTO email_log (agency_id, client_id, template_id, to_email, subject, body, status, error_message, sent_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      agencyId,
+      'INSERT INTO email_log (organization_id, client_id, template_id, to_email, subject, body, status, error_message, sent_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      organizationId,
       clientId,
       b.template_id ? Number(b.template_id) : null,
       toEmail,

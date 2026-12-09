@@ -13,10 +13,10 @@ const upload = multer({
 const router = Router();
 
 router.get('/', requireAuth, async (req: AuthRequest, res) => {
-  const agencyId = req.user!.agency_id;
+  const organizationId = req.user!.organization_id;
   const { clientId = '', projectId = '', kind = '' } = req.query as Record<string, string>;
-  const where: string[] = ['d.agency_id = ?'];
-  const params: any[] = [agencyId];
+  const where: string[] = ['d.organization_id = ?'];
+  const params: any[] = [organizationId];
   if (clientId) {
     where.push('d.client_id = ?');
     params.push(Number(clientId));
@@ -49,7 +49,7 @@ router.post('/', requireAuth, requireRole('member'), upload.single('file'), asyn
     return;
   }
 
-  const agencyId = req.user!.agency_id;
+  const organizationId = req.user!.organization_id;
   const b = req.body || {};
   const ext = path.extname(req.file.originalname);
   const safeName = `${Date.now()}-${crypto.randomBytes(6).toString('hex')}${ext}`;
@@ -69,8 +69,8 @@ router.post('/', requireAuth, requireRole('member'), upload.single('file'), asyn
   }
 
   const result = await db.run(
-    'INSERT INTO documents (agency_id, client_id, project_id, kind, filename, stored_path, mime_type, size_bytes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-    agencyId,
+    'INSERT INTO documents (organization_id, client_id, project_id, kind, filename, stored_path, mime_type, size_bytes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    organizationId,
     b.client_id ? Number(b.client_id) : null,
     b.project_id ? Number(b.project_id) : null,
     kind,
@@ -82,8 +82,8 @@ router.post('/', requireAuth, requireRole('member'), upload.single('file'), asyn
 
   if (b.client_id) {
     await db.run(
-      'INSERT INTO activities (agency_id, client_id, project_id, type, text, created_by) VALUES (?, ?, ?, ?, ?, ?)',
-      agencyId,
+      'INSERT INTO activities (organization_id, client_id, project_id, type, text, created_by) VALUES (?, ?, ?, ?, ?, ?)',
+      organizationId,
       Number(b.client_id),
       b.project_id ? Number(b.project_id) : null,
       kind === 'Report' ? 'Report Delivered' : 'Note',
@@ -97,8 +97,8 @@ router.post('/', requireAuth, requireRole('member'), upload.single('file'), asyn
 
 router.delete('/:id', requireAuth, requireRole('manager'), async (req: AuthRequest, res) => {
   const id = String(req.params.id);
-  const agencyId = req.user!.agency_id;
-  const doc = await db.get<any>('SELECT stored_path FROM documents WHERE id = ? AND agency_id = ?', id, agencyId);
+  const organizationId = req.user!.organization_id;
+  const doc = await db.get<any>('SELECT stored_path FROM documents WHERE id = ? AND organization_id = ?', id, organizationId);
   if (!doc) {
     res.status(404).json({ error: 'Document not found' });
     return;
@@ -110,7 +110,7 @@ router.delete('/:id', requireAuth, requireRole('manager'), async (req: AuthReque
       if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
     }
   }
-  await db.run('DELETE FROM documents WHERE id = ? AND agency_id = ?', id, agencyId);
+  await db.run('DELETE FROM documents WHERE id = ? AND organization_id = ?', id, organizationId);
   res.json({ ok: true });
 });
 

@@ -101,15 +101,15 @@ export function createApp() {
     next();
   });
 
-  // Serve uploaded files only to authenticated workspace members of the owning agency
+  // Serve uploaded files only to authenticated workspace members of the owning organization
   app.get('/data/files/:filename', requireAuth, async (req: AuthRequest, res: Response, next: NextFunction) => {
     const filename = path.basename(String(req.params.filename || ''));
     const storedPath = `data/files/${filename}`;
-    const doc = await db.get<{ agency_id: number }>(
-      'SELECT agency_id FROM documents WHERE stored_path = ?',
+    const doc = await db.get<{ organization_id: number }>(
+      'SELECT organization_id FROM documents WHERE stored_path = ?',
       storedPath
     );
-    if (!doc || doc.agency_id !== req.user!.agency_id) {
+    if (!doc || doc.organization_id !== req.user!.organization_id) {
       res.status(404).json({ error: 'File not found' });
       return;
     }
@@ -162,7 +162,7 @@ export function createApp() {
   app.get('/lead-form', async (req: Request, res: Response, next: NextFunction) => {
     try {
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
-      res.send(await getStandaloneLeadFormHtml(req.query.agency));
+      res.send(await getStandaloneLeadFormHtml(req.query.org ?? req.query.agency));
     } catch (err) {
       next(err);
     }

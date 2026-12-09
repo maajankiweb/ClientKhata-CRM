@@ -26,10 +26,10 @@ function getLocalLanUrls(): string[] {
 }
 
 router.get('/', requireAuth, async (req: AuthRequest, res) => {
-  const agencyId = req.user!.agency_id;
+  const organizationId = req.user!.organization_id;
   const rows = await db.all<{ key: string; value: string }>(
-    "SELECT key, value FROM agency_settings WHERE agency_id = ? AND key NOT LIKE '\\_%' ESCAPE '\\'",
-    agencyId
+    "SELECT key, value FROM organization_settings WHERE organization_id = ? AND key NOT LIKE '\\_%' ESCAPE '\\'",
+    organizationId
   );
   const settings: Record<string, string> = {};
   const isAdmin = req.user?.role === 'admin';
@@ -37,12 +37,12 @@ router.get('/', requireAuth, async (req: AuthRequest, res) => {
     if (r.key === 'smtp_pass' && !isAdmin) continue;
     settings[r.key] = r.value || '';
   }
-  if (!settings.company_name && req.user?.agency_name) {
-    settings.company_name = req.user.agency_name;
+  if (!settings.company_name && req.user?.organization_name) {
+    settings.company_name = req.user.organization_name;
   }
   const statuses = await db.all(
-    'SELECT * FROM statuses WHERE agency_id IS NULL OR agency_id = ? ORDER BY sort_order ASC, id ASC',
-    agencyId
+    'SELECT * FROM statuses WHERE organization_id IS NULL OR organization_id = ? ORDER BY sort_order ASC, id ASC',
+    organizationId
   );
   const lanRow = await db.get<{ value?: string }>("SELECT value FROM settings WHERE key = '_lan_access_enabled'");
   const certFile = process.env.SSL_CERT_FILE || path.resolve(process.cwd(), 'certs', 'localhost.pem');
@@ -77,26 +77,26 @@ router.put('/network', requireAuth, requireRole('admin'), async (req, res) => {
 });
 
 router.put('/', requireAuth, requireRole('admin'), async (req: AuthRequest, res) => {
-  const agencyId = req.user!.agency_id;
+  const organizationId = req.user!.organization_id;
   const updates = req.body?.settings || {};
   for (const [k, v] of Object.entries(updates)) {
     if (k.startsWith('_')) continue;
     const val = typeof v === 'string' ? v : JSON.stringify(v);
     await db.run(
-      'INSERT INTO agency_settings (agency_id, key, value) VALUES (?, ?, ?) ON CONFLICT(agency_id, key) DO UPDATE SET value = excluded.value',
-      agencyId,
+      'INSERT INTO organization_settings (organization_id, key, value) VALUES (?, ?, ?) ON CONFLICT(organization_id, key) DO UPDATE SET value = excluded.value',
+      organizationId,
       k,
       val
     );
     if (k === 'company_name' && String(val).trim()) {
-      await db.run('UPDATE agencies SET name = ? WHERE id = ?', String(val).trim(), agencyId);
+      await db.run('UPDATE organizations SET name = ? WHERE id = ?', String(val).trim(), organizationId);
     }
   }
   res.json({ ok: true });
 });
 
 router.post('/statuses', requireAuth, requireRole('admin'), async (req: AuthRequest, res) => {
-  const agencyId = req.user!.agency_id;
+  const organizationId = req.user!.organization_id;
   const { name, is_closed } = req.body || {};
   if (!name || !String(name).trim()) {
     res.status(400).json({ error: 'Status name is required' });
@@ -104,22 +104,22 @@ router.post('/statuses', requireAuth, requireRole('admin'), async (req: AuthRequ
   }
   const cleanName = String(name).trim();
   const existing = await db.get(
-    'SELECT id FROM statuses WHERE LOWER(name) = LOWER(?) AND (agency_id IS NULL OR agency_id = ?)',
+    'SELECT id FROM statuses WHERE LOWER(name) = LOWER(?) AND (organization_id IS NULL OR organization_id = ?)',
     cleanName,
-    agencyId
+    organizationId
   );
   if (existing) {
     res.status(409).json({ error: 'Status with this name already exists' });
     return;
   }
   const maxRow = await db.get<any>(
-    'SELECT COALESCE(MAX(sort_order), 0) as m FROM statuses WHERE agency_id IS NULL OR agency_id = ?',
-    agencyId
+    'SELECT COALESCE(MAX(sort_order), 0) as m FROM statuses WHERE organization_id IS NULL OR organization_id = ?',
+    organizationId
   );
   try {
     const result = await db.run(
-      'INSERT INTO statuses (agency_id, name, sort_order, is_closed) VALUES (?, ?, ?, ?)',
-      agencyId,
+      'INSERT INTO statuses (organization_id, name, sort_order, is_closed) VALUES (?, ?, ?, ?)',
+      organizationId,
       cleanName,
       Number(maxRow?.m || 0) + 1,
       is_closed ? 1 : 0
@@ -131,26 +131,26 @@ router.post('/statuses', requireAuth, requireRole('admin'), async (req: AuthRequ
 });
 
 router.get('/backup', requireAuth, requireRole('admin'), async (req: AuthRequest, res) => {
-  const agencyId = req.user!.agency_id;
+  const organizationId = req.user!.organization_id;
   if (isTurso || isServerless) {
-    const agencyTables = ['clients', 'projects', 'payments', 'followups', 'meetings', 'deals', 'tasks', 'services', 'invoices', 'tickets', 'workflow_rules', 'email_templates', 'saved_reports', 'notifications'];
+    const orgTables = ['clients', 'projects', 'payments', 'followups', 'meetings', 'deals', 'tasks', 'services', 'invoices', 'tickets', 'workflow_rules', 'email_templates', 'saved_reports', 'notifications'];
     const dump: Record<string, any[]> = {};
-    dump.agency_settings = await db.all('SELECT * FROM agency_settings WHERE agency_id = ?', agencyId);
-    dump.statuses = await db.all('SELECT * FROM statuses WHERE agency_id IS NULL OR agency_id = ?', agencyId);
+    dump.organization_settings = await db.all('SELECT * FROM organization_settings WHERE organization_id = ?', organizationId);
+    dump.statuses = await db.all('SELECT * FROM statuses WHERE organization_id IS NULL OR organization_id = ?', organizationId);
     dump.invoice_items = await db.all(
-      'SELECT ii.* FROM invoice_items ii JOIN invoices i ON i.id = ii.invoice_id WHERE i.agency_id = ?',
-      agencyId
+      'SELECT ii.* FROM invoice_items ii JOIN invoices i ON i.id = ii.invoice_id WHERE i.organization_id = ?',
+      organizationId
     );
-    for (const t of agencyTables) {
+    for (const t of orgTables) {
       try {
-        dump[t] = await db.all(`SELECT * FROM ${t} WHERE agency_id = ?`, agencyId);
+        dump[t] = await db.all(`SELECT * FROM ${t} WHERE organization_id = ?`, organizationId);
       } catch {
         dump[t] = [];
       }
     }
     res.setHeader('Content-Type', 'application/json');
     res.setHeader('Content-Disposition', `attachment; filename="clientkhata-backup-${new Date().toISOString().slice(0, 10)}.json"`);
-    res.send(JSON.stringify({ exportedAt: new Date().toISOString(), agencyId, tables: dump }, null, 2));
+    res.send(JSON.stringify({ exportedAt: new Date().toISOString(), organizationId, tables: dump }, null, 2));
     return;
   }
 
@@ -194,7 +194,7 @@ router.post('/restore', requireAuth, requireRole('admin'), upload.single('file')
 
 // Portable JSON backup & import for Desktop <-> Mobile (Capacitor/PWA) offline exchange
 router.get('/portable-export', requireAuth, requireRole('admin'), async (req: AuthRequest, res) => {
-  const agencyId = req.user!.agency_id;
+  const organizationId = req.user!.organization_id;
   const tables = [
     'clients',
     'projects',
@@ -212,14 +212,14 @@ router.get('/portable-export', requireAuth, requireRole('admin'), async (req: Au
     'notifications',
   ];
   const dump: Record<string, any[]> = {};
-  dump.agency_settings = await db.all('SELECT key, value FROM agency_settings WHERE agency_id = ?', agencyId);
+  dump.organization_settings = await db.all('SELECT key, value FROM organization_settings WHERE organization_id = ?', organizationId);
   dump.invoice_items = await db.all(
-    'SELECT ii.* FROM invoice_items ii JOIN invoices i ON i.id = ii.invoice_id WHERE i.agency_id = ?',
-    agencyId
+    'SELECT ii.* FROM invoice_items ii JOIN invoices i ON i.id = ii.invoice_id WHERE i.organization_id = ?',
+    organizationId
   );
   for (const t of tables) {
     try {
-      dump[t] = await db.all(`SELECT * FROM ${t} WHERE agency_id = ?`, agencyId);
+      dump[t] = await db.all(`SELECT * FROM ${t} WHERE organization_id = ?`, organizationId);
     } catch {
       dump[t] = [];
     }
@@ -229,11 +229,23 @@ router.get('/portable-export', requireAuth, requireRole('admin'), async (req: Au
     'Content-Disposition',
     `attachment; filename="clientkhata-portable-${new Date().toISOString().slice(0, 10)}.json"`
   );
-  res.send(JSON.stringify({ version: '2.1', exportedAt: new Date().toISOString(), agencyName: req.user!.agency_name, tables: dump }, null, 2));
+  res.send(
+    JSON.stringify(
+      {
+        version: '2.2',
+        exportedAt: new Date().toISOString(),
+        organizationId,
+        organizationName: req.user!.organization_name,
+        tables: dump,
+      },
+      null,
+      2
+    )
+  );
 });
 
 router.post('/portable-import', requireAuth, requireRole('admin'), upload.single('file'), async (req: AuthRequest, res) => {
-  const agencyId = req.user!.agency_id;
+  const organizationId = req.user!.organization_id;
   let payload: any = req.body;
   if (req.file) {
     try {
@@ -258,17 +270,17 @@ router.post('/portable-import', requireAuth, requireRole('admin'), upload.single
     for (const c of clients) {
       if (!c?.name) continue;
       const existing = c.whatsapp
-        ? await tx.get<{ id: number }>('SELECT id FROM clients WHERE agency_id = ? AND whatsapp = ? AND archived = 0', agencyId, c.whatsapp)
-        : await tx.get<{ id: number }>('SELECT id FROM clients WHERE agency_id = ? AND LOWER(TRIM(name)) = LOWER(TRIM(?))', agencyId, c.name);
+        ? await tx.get<{ id: number }>('SELECT id FROM clients WHERE organization_id = ? AND whatsapp = ? AND archived = 0', organizationId, c.whatsapp)
+        : await tx.get<{ id: number }>('SELECT id FROM clients WHERE organization_id = ? AND LOWER(TRIM(name)) = LOWER(TRIM(?))', organizationId, c.name);
       if (existing) {
         if (c.id) clientMap.set(Number(c.id), existing.id);
         skippedClients++;
         continue;
       }
       const resC = await tx.run(
-        `INSERT INTO clients (agency_id, name, business_name, contact_person, phone, whatsapp, email, address, city, source, category, service_required, status_id, next_followup_date, notes, deal_value, probability, lost_reason, custom_data)
+        `INSERT INTO clients (organization_id, name, business_name, contact_person, phone, whatsapp, email, address, city, source, category, service_required, status_id, next_followup_date, notes, deal_value, probability, lost_reason, custom_data)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        agencyId,
+        organizationId,
         c.name,
         c.business_name || null,
         c.contact_person || null,
@@ -298,8 +310,8 @@ router.post('/portable-import', requireAuth, requireRole('admin'), upload.single
       const mappedClientId = clientMap.get(Number(p.client_id));
       if (!mappedClientId || !p?.name) continue;
       const existingP = await tx.get<{ id: number }>(
-        'SELECT id FROM projects WHERE agency_id = ? AND client_id = ? AND LOWER(TRIM(name)) = LOWER(TRIM(?))',
-        agencyId,
+        'SELECT id FROM projects WHERE organization_id = ? AND client_id = ? AND LOWER(TRIM(name)) = LOWER(TRIM(?))',
+        organizationId,
         mappedClientId,
         p.name
       );
@@ -308,9 +320,9 @@ router.post('/portable-import', requireAuth, requireRole('admin'), upload.single
         continue;
       }
       const resP = await tx.run(
-        `INSERT INTO projects (agency_id, client_id, name, description, status, progress, start_date, deadline, budget, payment_due_date, deliverables, internal_notes, custom_data)
+        `INSERT INTO projects (organization_id, client_id, name, description, status, progress, start_date, deadline, budget, payment_due_date, deliverables, internal_notes, custom_data)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        agencyId,
+        organizationId,
         mappedClientId,
         p.name,
         p.description || null,
@@ -332,16 +344,16 @@ router.post('/portable-import', requireAuth, requireRole('admin'), upload.single
       const mappedProj = projectMap.get(Number(pay.project_id));
       if (!mappedProj || !pay?.amount) continue;
       const dup = await tx.get(
-        'SELECT id FROM payments WHERE agency_id = ? AND project_id = ? AND amount = ? AND COALESCE(paid_on, "") = COALESCE(?, "")',
-        agencyId,
+        'SELECT id FROM payments WHERE organization_id = ? AND project_id = ? AND amount = ? AND COALESCE(paid_on, "") = COALESCE(?, "")',
+        organizationId,
         mappedProj,
         Number(pay.amount),
         pay.paid_on || null
       );
       if (dup) continue;
       await tx.run(
-        'INSERT INTO payments (agency_id, project_id, amount, paid_on, method, kind, note) VALUES (?, ?, ?, ?, ?, ?, ?)',
-        agencyId,
+        'INSERT INTO payments (organization_id, project_id, amount, paid_on, method, kind, note) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        organizationId,
         mappedProj,
         Number(pay.amount),
         pay.paid_on || null,

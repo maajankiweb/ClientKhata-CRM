@@ -2,8 +2,8 @@ export type Role = 'admin' | 'manager' | 'member' | 'viewer';
 
 export interface User {
   id: number;
-  agency_id?: number;
-  agency_name?: string;
+  organization_id?: number;
+  organization_name?: string;
   name: string;
   email: string;
   phone?: string | null;
@@ -14,7 +14,7 @@ export interface User {
 
 export interface NotificationItem {
   id: number;
-  agency_id: number;
+  organization_id: number;
   notification_key?: string | null;
   type: string;
   title: string;

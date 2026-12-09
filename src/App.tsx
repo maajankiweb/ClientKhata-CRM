@@ -85,12 +85,12 @@ function AppContent() {
   useEffect(() => {
     if (!user) {
       if (pathname === '/' || pathname === '') {
-        document.title = 'ClientKhata — Local-First Mobile CRM & Agency Accounting';
+        document.title = 'ClientKhata — Local-First Mobile CRM & Accounting';
         return;
       }
       const authTitleMap: Record<AuthViewMode, string> = {
         login: 'Sign In',
-        register: 'Create Agency Account',
+        register: 'Create Organization Account',
         forgot: 'Forgot Password',
         reset: 'Reset Password',
       };
@@ -98,8 +98,8 @@ function AppContent() {
       return;
     }
     const pageTitle = ROUTE_DEFS[activePage]?.title || 'Dashboard';
-    const agencyLabel = user.agency_name ? `${user.agency_name} — ` : '';
-    document.title = `${pageTitle} | ${agencyLabel}ClientKhata CRM`;
+    const orgLabel = user.organization_name ? `${user.organization_name} — ` : '';
+    document.title = `${pageTitle} | ${orgLabel}ClientKhata CRM`;
   }, [user, activePage, authMode, pathname]);
 
   if (loading) {

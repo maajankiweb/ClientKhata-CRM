@@ -13,7 +13,7 @@ export function isNativeCapacitor(): boolean {
 export interface OnDeviceSnapshot {
   version: string;
   exportedAt: string;
-  agencyName: string;
+  organizationName: string;
   tables: {
     clients: any[];
     projects: any[];
@@ -71,16 +71,16 @@ export async function openOnDeviceSqlite() {
   return { sqlite, db };
 }
 
-export async function exportOnDevicePortableJson(agencyName = 'Mobile Workspace'): Promise<OnDeviceSnapshot> {
+export async function exportOnDevicePortableJson(organizationName = 'Mobile Workspace'): Promise<OnDeviceSnapshot> {
   const { sqlite, db } = await openOnDeviceSqlite();
   try {
     const clients = (await db.query('SELECT * FROM clients')).values || [];
     const projects = (await db.query('SELECT * FROM projects')).values || [];
     const payments = (await db.query('SELECT * FROM payments')).values || [];
     return {
-      version: '2.1',
+      version: '2.2',
       exportedAt: new Date().toISOString(),
-      agencyName,
+      organizationName,
       tables: { clients, projects, payments },
     };
   } finally {

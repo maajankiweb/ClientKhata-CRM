@@ -18,14 +18,14 @@ function checkRateLimit(ip: string): boolean {
   return true;
 }
 
-async function resolveAgency(rawAgencyId?: unknown): Promise<{ id: number; name: string } | null> {
-  const num = Number(rawAgencyId || 0);
+async function resolveOrganization(rawOrgId?: unknown): Promise<{ id: number; name: string } | null> {
+  const num = Number(rawOrgId || 0);
   if (num > 0) {
-    const found = await db.get<{ id: number; name: string }>('SELECT id, name FROM agencies WHERE id = ?', num);
+    const found = await db.get<{ id: number; name: string }>('SELECT id, name FROM organizations WHERE id = ?', num);
     return found ?? null;
   }
-  const agencies = await db.all<{ id: number; name: string }>('SELECT id, name FROM agencies ORDER BY id ASC LIMIT 2');
-  return agencies.length === 1 ? agencies[0] : null;
+  const orgs = await db.all<{ id: number; name: string }>('SELECT id, name FROM organizations ORDER BY id ASC LIMIT 2');
+  return orgs.length === 1 ? orgs[0] : null;
 }
 
 router.post('/lead', async (req, res) => {
@@ -41,9 +41,9 @@ router.post('/lead', async (req, res) => {
     return;
   }
 
-  const agency = await resolveAgency(b.agency_id);
-  if (!agency) {
-    res.status(400).json({ error: 'Agency identifier is missing or invalid for this lead form.' });
+  const org = await resolveOrganization(b.organization_id ?? b.agency_id);
+  if (!org) {
+    res.status(400).json({ error: 'Organization identifier is missing or invalid for this lead form.' });
     return;
   }
 
@@ -57,14 +57,14 @@ router.post('/lead', async (req, res) => {
   const whatsapp = normalizePhone(b.whatsapp) ?? phone;
   if (whatsapp) {
     const dup = await db.get<any>(
-      'SELECT id FROM clients WHERE agency_id = ? AND whatsapp = ? AND archived = 0',
-      agency.id,
+      'SELECT id FROM clients WHERE organization_id = ? AND whatsapp = ? AND archived = 0',
+      org.id,
       whatsapp
     );
     if (dup) {
       await db.run(
-        'INSERT INTO activities (agency_id, client_id, type, text) VALUES (?, ?, ?, ?)',
-        agency.id,
+        'INSERT INTO activities (organization_id, client_id, type, text) VALUES (?, ?, ?, ?)',
+        org.id,
         dup.id,
         'Note',
         `Repeat inquiry via Public Website Form: ${b.service_required || ''} ${b.notes || ''}`.trim()
@@ -75,9 +75,9 @@ router.post('/lead', async (req, res) => {
   }
 
   const result = await db.run(
-    `INSERT INTO clients (agency_id, name, business_name, phone, whatsapp, email, city, source, service_required, status_id, notes)
+    `INSERT INTO clients (organization_id, name, business_name, phone, whatsapp, email, city, source, service_required, status_id, notes)
      VALUES (?, ?, ?, ?, ?, ?, ?, 'Website', ?, 1, ?)`,
-    agency.id,
+    org.id,
     name,
     b.business_name || null,
     phone,
@@ -90,27 +90,27 @@ router.post('/lead', async (req, res) => {
 
   const clientId = result.lastInsertRowid;
   await db.run(
-    'INSERT INTO activities (agency_id, client_id, type, text) VALUES (?, ?, ?, ?)',
-    agency.id,
+    'INSERT INTO activities (organization_id, client_id, type, text) VALUES (?, ?, ?, ?)',
+    org.id,
     clientId,
     'New Client Added',
     `Submitted via Public Website Lead Form (${b.service_required || 'General inquiry'})`
   );
 
-  await runWorkflowsForEvent('lead_created', { agencyId: agency.id, clientId, userId: null });
+  await runWorkflowsForEvent('lead_created', { organizationId: org.id, clientId, userId: null });
 
   res.status(201).json({ ok: true, id: clientId, message: 'Thank you! Your inquiry has been received.' });
 });
 
-export async function getStandaloneLeadFormHtml(rawAgencyId?: unknown): Promise<string> {
-  const agency = await resolveAgency(rawAgencyId);
-  const row = agency
+export async function getStandaloneLeadFormHtml(rawOrgId?: unknown): Promise<string> {
+  const org = await resolveOrganization(rawOrgId);
+  const row = org
     ? await db.get<{ value?: string }>(
-        "SELECT value FROM agency_settings WHERE agency_id = ? AND key = 'company_name'",
-        agency.id
+        "SELECT value FROM organization_settings WHERE organization_id = ? AND key = 'company_name'",
+        org.id
       )
     : undefined;
-  const company = (row?.value || agency?.name || 'ClientKhata Agency').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const company = (row?.value || org?.name || 'ClientKhata Organization').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -136,7 +136,7 @@ export async function getStandaloneLeadFormHtml(rawAgencyId?: unknown): Promise<
     <h1>Get in Touch with ${company}</h1>
     <p class="sub">Share your requirements and our team will reach out shortly.</p>
     <form id="leadForm">
-      <input type="hidden" name="agency_id" value="${agency?.id || ''}" />
+      <input type="hidden" name="organization_id" value="${org?.id || ''}" />
       <div class="hp"><label>Website<input name="company_website_hp" tabindex="-1" autocomplete="off" /></label></div>
       <label>Full Name *</label><input name="name" required placeholder="Your full name" />
       <label>Company / Business Name</label><input name="business_name" placeholder="Optional" />

@@ -5,10 +5,10 @@ import { requireAuth, requireRole, type AuthRequest } from '../auth.js';
 const router = Router();
 
 router.get('/', requireAuth, async (req: AuthRequest, res) => {
-  const agencyId = req.user!.agency_id;
+  const organizationId = req.user!.organization_id;
   const { projectId = '' } = req.query as Record<string, string>;
-  const where = projectId ? 'WHERE p.agency_id = ? AND pay.project_id = ?' : 'WHERE p.agency_id = ?';
-  const params = projectId ? [agencyId, Number(projectId)] : [agencyId];
+  const where = projectId ? 'WHERE p.organization_id = ? AND pay.project_id = ?' : 'WHERE p.organization_id = ?';
+  const params = projectId ? [organizationId, Number(projectId)] : [organizationId];
 
   const [payments, projectBalances] = await Promise.all([
     db.all(
@@ -25,9 +25,9 @@ router.get('/', requireAuth, async (req: AuthRequest, res) => {
       `SELECT pf.*, c.name AS client_name, c.business_name, c.whatsapp, c.phone
        FROM v_project_finance pf
        JOIN clients c ON c.id = pf.client_id
-       WHERE c.agency_id = ?
+       WHERE c.organization_id = ?
        ORDER BY pf.due DESC`,
-      agencyId
+      organizationId
     ),
   ]);
 
@@ -36,22 +36,22 @@ router.get('/', requireAuth, async (req: AuthRequest, res) => {
 
 router.post('/', requireAuth, requireRole('member'), async (req: AuthRequest, res) => {
   const b = req.body || {};
-  const agencyId = req.user!.agency_id;
+  const organizationId = req.user!.organization_id;
   const amount = Math.round(Number(b.amount || 0));
   if (!b.project_id || amount <= 0) {
     res.status(400).json({ error: 'project_id and positive amount are required' });
     return;
   }
 
-  const project = await db.get('SELECT id FROM projects WHERE id = ? AND agency_id = ?', Number(b.project_id), agencyId);
+  const project = await db.get('SELECT id FROM projects WHERE id = ? AND organization_id = ?', Number(b.project_id), organizationId);
   if (!project) {
-    res.status(404).json({ error: 'Project not found in your agency' });
+    res.status(404).json({ error: 'Project not found in your organization' });
     return;
   }
 
   const result = await db.run(
-    'INSERT INTO payments (agency_id, project_id, amount, paid_on, method, kind, note) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    agencyId,
+    'INSERT INTO payments (organization_id, project_id, amount, paid_on, method, kind, note) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    organizationId,
     Number(b.project_id),
     amount,
     b.paid_on || null,
@@ -64,7 +64,7 @@ router.post('/', requireAuth, requireRole('member'), async (req: AuthRequest, re
 });
 
 router.delete('/:id', requireAuth, requireRole('manager'), async (req: AuthRequest, res) => {
-  await db.run('DELETE FROM payments WHERE id = ? AND agency_id = ?', String(req.params.id), req.user!.agency_id);
+  await db.run('DELETE FROM payments WHERE id = ? AND organization_id = ?', String(req.params.id), req.user!.organization_id);
   res.json({ ok: true });
 });
 

@@ -60,7 +60,7 @@ const FEATURES = [
 const FAQS = [
   {
     q: 'Does ClientKhata send my client list to any cloud server?',
-    a: 'No. By default ClientKhata binds only to localhost (127.0.0.1) with zero analytics or outbound cloud calls. When deploying on your own private server or Turso database, your agency data remains isolated under your account.',
+    a: 'No. When run locally, ClientKhata stores all data strictly on your machine in SQLite (data/crm.db) with zero outbound cloud calls. When using the hosted Vercel app with your own Turso database, your organization data remains isolated under your organization_id.',
   },
   {
     q: 'How can I install ClientKhata on Android or iPhone?',
@@ -75,8 +75,8 @@ const FAQS = [
     a: 'The PWA keeps the app shell cached and displays your current session data in read-only mode with an Offline banner. Once reconnected, live editing resumes automatically.',
   },
   {
-    q: 'How do multiple agencies or team members stay separated?',
-    a: 'Each registering agency gets its own private workspace ID, isolated client/project/invoice tables, httpOnly session cookies, login rate limiting, and role-based permissions.',
+    q: 'How do multiple organizations or team members stay separated?',
+    a: 'Each registering organization gets its own unique organization_id, isolated client/project/invoice records, httpOnly session cookies, login rate limiting, and role-based permissions.',
   },
 ];
 
