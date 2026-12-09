@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import { db, normalizePhone } from '../db.js';
 import { requireAuth, requireRole, type AuthRequest } from '../auth.js';
+import { validateRecordAgainstMetadata } from '../metadata.js';
+import { runWorkflowsForEvent } from '../workflows.js';
 
 const router = Router();
 
@@ -95,14 +97,29 @@ router.get('/:id', requireAuth, (req, res) => {
        WHERE a.client_id = ? ORDER BY a.id DESC`
     )
     .all(id);
+  const tickets = db
+    .prepare(
+      `SELECT t.*, u.name AS assigned_name
+       FROM tickets t LEFT JOIN users u ON u.id = t.assigned_to
+       WHERE t.client_id = ? ORDER BY t.id DESC`
+    )
+    .all(id);
+  const emailLog = db
+    .prepare(
+      `SELECT e.*, t.name AS template_name, u.name AS sender_name
+       FROM email_log e LEFT JOIN email_templates t ON t.id = e.template_id LEFT JOIN users u ON u.id = e.sent_by
+       WHERE e.client_id = ? ORDER BY e.id DESC`
+    )
+    .all(id);
 
-  res.json({ client, projects, followups, meetings, payments, documents, messageLog, activities });
+  res.json({ client, projects, followups, meetings, payments, documents, messageLog, activities, tickets, emailLog });
 });
 
 router.post('/', requireAuth, requireRole('member'), (req: AuthRequest, res) => {
-  const b = req.body || {};
-  if (!b.name || !String(b.name).trim()) {
-    res.status(400).json({ error: 'Client name is required' });
+  const b = { status_id: 1, source: 'Other', ...(req.body || {}) };
+  const metaErr = validateRecordAgainstMetadata('clients', b, false);
+  if (metaErr) {
+    res.status(400).json({ error: metaErr });
     return;
   }
 
@@ -120,13 +137,15 @@ router.post('/', requireAuth, requireRole('member'), (req: AuthRequest, res) => 
   }
 
   const statusId = Number(b.status_id || 1);
+  const customDataJson =
+    typeof b.custom_data === 'string' ? b.custom_data : JSON.stringify(b.custom_data || {});
   const result = db
     .prepare(
       `INSERT INTO clients (
         name, business_name, contact_person, phone, whatsapp, email, address, city,
         source, category, service_required, status_id, assigned_to, last_contact_date,
-        next_followup_date, notes
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        next_followup_date, notes, deal_value, expected_close_date, probability, lost_reason, custom_data
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .run(
       String(b.name).trim(),
@@ -144,7 +163,12 @@ router.post('/', requireAuth, requireRole('member'), (req: AuthRequest, res) => 
       b.assigned_to ? Number(b.assigned_to) : req.user?.id || null,
       b.last_contact_date || null,
       b.next_followup_date || null,
-      b.notes || null
+      b.notes || null,
+      Math.max(0, Math.round(Number(b.deal_value || 0))),
+      b.expected_close_date || null,
+      b.probability !== undefined && b.probability !== '' ? Math.min(100, Math.max(0, Number(b.probability))) : 20,
+      b.lost_reason || null,
+      customDataJson
     );
 
   const clientId = Number(result.lastInsertRowid);
@@ -164,6 +188,8 @@ router.post('/', requireAuth, requireRole('member'), (req: AuthRequest, res) => 
     );
   }
 
+  runWorkflowsForEvent('lead_created', { clientId, userId: req.user?.id || null });
+
   const created = db
     .prepare('SELECT c.*, s.name AS status_name FROM clients c JOIN statuses s ON s.id = c.status_id WHERE c.id = ?')
     .get(clientId);
@@ -179,16 +205,28 @@ router.patch('/:id', requireAuth, requireRole('member'), (req: AuthRequest, res)
   }
 
   const b = req.body || {};
+  const metaErr = validateRecordAgainstMetadata('clients', b, true);
+  if (metaErr) {
+    res.status(400).json({ error: metaErr });
+    return;
+  }
   const phone = b.phone !== undefined ? normalizePhone(b.phone) : existing.phone;
   const whatsapp = b.whatsapp !== undefined ? normalizePhone(b.whatsapp) : existing.whatsapp;
   const nextStatusId = b.status_id !== undefined ? Number(b.status_id) : existing.status_id;
+  const customDataJson =
+    b.custom_data !== undefined
+      ? typeof b.custom_data === 'string'
+        ? b.custom_data
+        : JSON.stringify(b.custom_data || {})
+      : existing.custom_data || '{}';
 
   db.prepare(
     `UPDATE clients SET
       name = ?, business_name = ?, contact_person = ?, phone = ?, whatsapp = ?,
       email = ?, address = ?, city = ?, source = ?, category = ?, service_required = ?,
       status_id = ?, assigned_to = ?, last_contact_date = ?, next_followup_date = ?,
-      notes = ?, archived = ?
+      notes = ?, archived = ?, deal_value = ?, expected_close_date = ?, probability = ?,
+      lost_reason = ?, custom_data = ?
      WHERE id = ?`
   ).run(
     b.name ?? existing.name,
@@ -208,17 +246,29 @@ router.patch('/:id', requireAuth, requireRole('member'), (req: AuthRequest, res)
     b.next_followup_date !== undefined ? b.next_followup_date || null : existing.next_followup_date,
     b.notes !== undefined ? b.notes || null : existing.notes,
     b.archived !== undefined ? (b.archived ? 1 : 0) : existing.archived,
+    b.deal_value !== undefined ? Math.max(0, Math.round(Number(b.deal_value || 0))) : existing.deal_value ?? 0,
+    b.expected_close_date !== undefined ? b.expected_close_date || null : existing.expected_close_date,
+    b.probability !== undefined ? Math.min(100, Math.max(0, Number(b.probability ?? 20))) : existing.probability ?? 20,
+    b.lost_reason !== undefined ? b.lost_reason || null : existing.lost_reason,
+    customDataJson,
     id
   );
 
   if (nextStatusId !== existing.status_id) {
+    const oldSt = db.prepare('SELECT name FROM statuses WHERE id = ?').get(existing.status_id) as any;
     const st = db.prepare('SELECT name FROM statuses WHERE id = ?').get(nextStatusId) as any;
+    const reasonSuffix = b.lost_reason ? ` (Reason: ${b.lost_reason})` : '';
     db.prepare('INSERT INTO activities (client_id, type, text, created_by) VALUES (?, ?, ?, ?)').run(
       Number(id),
       'Status Changed',
-      `Status changed to ${st?.name || nextStatusId}`,
+      `Status changed from ${oldSt?.name || existing.status_id} to ${st?.name || nextStatusId}${reasonSuffix}`,
       req.user?.id || null
     );
+    runWorkflowsForEvent('status_changed', {
+      clientId: Number(id),
+      toStatusName: st?.name || '',
+      userId: req.user?.id || null,
+    });
   }
 
   res.json({ ok: true });

@@ -4,6 +4,7 @@ import * as XLSX from 'xlsx';
 import { db } from '../db.js';
 import { requireAuth, requireRole } from '../auth.js';
 import { importExcelBuffer } from '../excelImport.js';
+import { getMergedEntityMetadata } from '../metadata.js';
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
 const router = Router();
@@ -24,22 +25,50 @@ router.get('/export/:type', requireAuth, (req, res) => {
   let rows: any[] = [];
 
   if (type === 'clients') {
-    rows = db
+    const raw = db
       .prepare(
         `SELECT c.*, s.name AS status_name
          FROM clients c JOIN statuses s ON s.id = c.status_id
          WHERE c.archived = 0 ORDER BY c.id DESC`
       )
-      .all();
+      .all() as any[];
+    const customFields = (getMergedEntityMetadata().clients?.fields || []).filter((f) => f.isCustom && f.exportable !== false);
+    rows = raw.map((r) => {
+      const { custom_data, ...rest } = r;
+      let parsed: Record<string, any> = {};
+      try {
+        parsed = JSON.parse(custom_data || '{}');
+      } catch {
+        parsed = {};
+      }
+      for (const cf of customFields) {
+        rest[cf.label] = parsed[cf.name] ?? '';
+      }
+      return rest;
+    });
   } else if (type === 'projects') {
-    rows = db
+    const raw = db
       .prepare(
         `SELECT p.*, c.name AS client_name, pf.received, pf.due, pf.payment_status
          FROM projects p JOIN clients c ON c.id = p.client_id
          LEFT JOIN v_project_finance pf ON pf.project_id = p.id
          ORDER BY p.id DESC`
       )
-      .all();
+      .all() as any[];
+    const customFields = (getMergedEntityMetadata().projects?.fields || []).filter((f) => f.isCustom && f.exportable !== false);
+    rows = raw.map((r) => {
+      const { custom_data, ...rest } = r;
+      let parsed: Record<string, any> = {};
+      try {
+        parsed = JSON.parse(custom_data || '{}');
+      } catch {
+        parsed = {};
+      }
+      for (const cf of customFields) {
+        rest[cf.label] = parsed[cf.name] ?? '';
+      }
+      return rest;
+    });
   } else if (type === 'payments') {
     rows = db
       .prepare(

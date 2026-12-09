@@ -16,6 +16,17 @@ import dashboardRoutes from './routes/dashboard.js';
 import notificationRoutes from './routes/notifications.js';
 import importExportRoutes from './routes/importExport.js';
 import settingsRoutes from './routes/settings.js';
+import metadataRoutes from './routes/metadata.js';
+import dealRoutes from './routes/deals.js';
+import taskRoutes from './routes/tasks.js';
+import calendarRoutes from './routes/calendar.js';
+import serviceRoutes from './routes/services.js';
+import invoiceRoutes from './routes/invoices.js';
+import reportRoutes from './routes/reports.js';
+import workflowRoutes from './routes/workflows.js';
+import publicLeadRoutes, { getStandaloneLeadFormHtml } from './routes/publicLead.js';
+import ticketRoutes from './routes/tickets.js';
+import emailRoutes from './routes/email.js';
 
 initDatabase();
 
@@ -38,6 +49,22 @@ app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/data', importExportRoutes);
 app.use('/api/settings', settingsRoutes);
+app.use('/api/metadata', metadataRoutes);
+app.use('/api/deals', dealRoutes);
+app.use('/api/tasks', taskRoutes);
+app.use('/api/calendar', calendarRoutes);
+app.use('/api/services', serviceRoutes);
+app.use('/api/invoices', invoiceRoutes);
+app.use('/api/reports', reportRoutes);
+app.use('/api/workflows', workflowRoutes);
+app.use('/api/public', publicLeadRoutes);
+app.use('/api/tickets', ticketRoutes);
+app.use('/api/email', emailRoutes);
+
+app.get('/lead-form', (_req, res) => {
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.send(getStandaloneLeadFormHtml());
+});
 
 app.get('/api/health', (_req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });

@@ -106,3 +106,57 @@ export function DonutChart({ data }: { data: { label: string; value: number }[] 
     </div>
   );
 }
+
+export function LineChart({
+  data,
+  valueKey,
+  labelKey,
+  color = '#6366f1',
+  formatValue = (v: number) => String(v),
+}: {
+  data: any[];
+  valueKey: string;
+  labelKey: string;
+  color?: string;
+  formatValue?: (v: number) => string;
+}) {
+  if (!data || data.length === 0) {
+    return <div className="h-48 flex items-center justify-center text-xs text-slate-400">No chart data yet</div>;
+  }
+
+  const max = Math.max(...data.map((d) => Number(d[valueKey] || 0)), 1);
+  const w = 520;
+  const h = 160;
+  const padX = 28;
+  const padY = 20;
+  const stepX = data.length > 1 ? (w - padX * 2) / (data.length - 1) : 0;
+
+  const pts = data.map((d, i) => {
+    const val = Number(d[valueKey] || 0);
+    const x = data.length === 1 ? w / 2 : padX + i * stepX;
+    const y = h - padY - (val / max) * (h - padY * 2);
+    return { x, y, val, label: String(d[labelKey] || '') };
+  });
+
+  const pathD = pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
+
+  return (
+    <div className="space-y-2">
+      <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-44 overflow-visible">
+        <line x1={padX} y1={h - padY} x2={w - padX} y2={h - padY} stroke="currentColor" className="text-slate-200 dark:text-slate-800" />
+        {pts.length > 1 && <path d={pathD} fill="none" stroke={color} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />}
+        {pts.map((p, i) => (
+          <g key={i}>
+            <circle cx={p.x} cy={p.y} r="4.5" fill={color} />
+            <text x={p.x} y={p.y - 8} textAnchor="middle" className="fill-slate-600 dark:fill-slate-300 text-[9px] font-medium">
+              {formatValue(p.val)}
+            </text>
+            <text x={p.x} y={h - 4} textAnchor="middle" className="fill-slate-400 text-[9px]">
+              {p.label.slice(0, 12)}
+            </text>
+          </g>
+        ))}
+      </svg>
+    </div>
+  );
+}

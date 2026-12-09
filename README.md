@@ -17,13 +17,20 @@
 
 ## Features
 
-- **Client & Lead Management:** Full client directory, auto-generated IDs (`C-001`), lead stages (`New Lead`, `Interested`, `Follow-up Required`, `Meeting Scheduled`, `Proposal Sent`, `Active Client`, `Completed Client`), custom statuses, and complete client profile timelines.
+- **Client & Lead Pipeline (Kanban + Deals):** Full client directory, auto-generated IDs (`C-001`, `D-001`), drag-and-drop Kanban pipeline across stages (`statuses` table) with deal value, win probability, expected close date, lost reason tracking, stage totals, and automatic `"Status Changed"` activity logging.
+- **Calendar & Tasks:** Month/Week/Day calendar color-coding follow-ups, meetings, project deadlines, and tasks with click-to-open details; full Tasks module (`T-001`) with "My Tasks" and overdue task widgets on the dashboard.
+- **JSON Metadata Schema Engine:** Clients, Projects, Deals, Tasks, and Invoices are described in `metadata/entities.json` with SQLite overrides so admins can rename field labels and add custom fields in Settings without code changes.
 - **Follow-up Management & Personal Visits:** Daily/overdue follow-up queues, priority tags, and offline meeting/visit logs that automatically schedule the next follow-up task.
 - **WhatsApp Click-to-Chat Templates:** Dynamic message templates (`{{Client Name}}`, `{{Company Name}}`, `{{Service Name}}`, `{{Follow-up Date}}`, `{{Pending Amount}}`) that open `wa.me` links with one click and log communication history honestly (`link_opened` status unless synced via an API webhook).
 - **Projects & Portfolio CMS:** Track budgets, progress percentages, deadlines, deliverables, completed projects archive, and final client reports.
+- **Services Catalog, Quotations & Invoices:** Reusable services catalog with pricing and tax rates; auto-numbered quotations (`QT-001`) and invoices (`INV-001`) with discount/tax calculation, one-click PDF download, generated WhatsApp/email covering message text, and automatic linking of paid invoices to payments.
+- **Saved Reports & Customizable Dashboard:** Filterable report builder (date range, source, status, assigned user) with table, bar, line, and pie/donut chart outputs plus CSV/Excel export; per-user dashboard customization to show, hide, and reorder KPI cards and widgets.
 - **Payments & Revenue Ledger:** Track advances, milestone payments, automatic pending balances, and monthly revenue analytics.
-- **Modern Fixed-Sidebar Dashboard:** Real-time KPI cards, interactive charts, global `Ctrl+K` search, light/dark modes, and a permanently fixed collapsible sidebar on desktop (responsive drawer on mobile).
+- **Support Tickets & Light Email (SMTP):** Per-client Tickets/Issues tracker (`TCK-001`) with priority, status, assignment, and resolution dates; reusable email templates and single-recipient email sending via your own SMTP settings (logged directly to the client activity timeline; no mass email or inbox sync).
+- **Modern Fixed-Sidebar Dashboard:** Real-time customizable KPI cards and charts, interactive analytics, global `Ctrl+K` search, light/dark modes, and a permanently fixed collapsible sidebar on desktop (responsive drawer on mobile).
 - **Backup & Restore:** Download consistent `.db` snapshots with **Backup Now** and restore cleanly from **Settings**.
+- **Workflow Automation & Public Lead Form (Optional):** Simple workflow rules engine with 4 built-in rules (toggleable) for lead created, status changed, overdue follow-ups/payments, and inactive leads. Includes an optional standalone public lead capture form (`/lead-form`) and embeddable HTML snippet protected by honeypot + IP rate limiting (*note: external website embedding requires the app to be reachable from the internet, so this feature is optional*).
+- **Custom Fields Across Forms, Lists, Filters & Exports:** Admins can add text, number, date, dropdown, and checkbox fields to Clients and Projects (plus Deals, Tasks, and Invoices) in Settings; custom fields render automatically in forms, table columns, filter bars, and CSV/Excel exports.
 - **Excel / CSV Import & Export:** Idempotent migration from `.xlsx`, `.xls`, and `.csv` via CLI (`npm run import:local`) or UI, plus one-click `.xlsx`/`.csv` exports.
 
 ---

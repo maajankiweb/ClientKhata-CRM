@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { Bell, Database, Download, Plus, Upload, UserCog } from 'lucide-react';
+import { Bell, Database, Download, Plus, Trash2, Upload, UserCog, Sliders } from 'lucide-react';
 import { api, getToken } from '../lib/api';
 import { formatDate, formatINR } from '../lib/format';
 import { BarChart, DonutChart } from '../components/Charts';
-import type { StatusItem, User } from '../types';
+import { SavedReportsBuilder } from '../components/SavedReportsBuilder';
+import { useMetadata } from '../context/MetadataContext';
+import type { MetadataFieldType, StatusItem, User } from '../types';
 
 export function TeamPage() {
   const [users, setUsers] = useState<User[]>([]);
@@ -108,21 +110,31 @@ export function AnalyticsPage() {
           <DonutChart data={data?.charts?.projectStatusDist || []} />
         </div>
       </div>
+
+      <SavedReportsBuilder />
     </div>
   );
 }
 
 export function NotificationsPage() {
   const [items, setItems] = useState<any[]>([]);
-  useEffect(() => {
+  const load = () => {
     api<{ notifications: any[] }>('/api/notifications').then((r) => setItems(r.notifications)).catch(() => {});
+  };
+  useEffect(() => {
+    load();
   }, []);
+
+  const markRead = async (rawId: number) => {
+    await api(`/api/notifications/mark-read/${rawId}`, { method: 'POST' });
+    load();
+  };
 
   return (
     <div className="space-y-5">
       <div>
         <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Notifications & Reminders</h1>
-        <p className="text-sm text-slate-500">Live alerts computed from overdue/today follow-ups and pending project dues.</p>
+        <p className="text-sm text-slate-500">Live alerts from overdue follow-ups, pending dues, and workflow automation rules.</p>
       </div>
 
       <div className="space-y-2.5">
@@ -132,13 +144,23 @@ export function NotificationsPage() {
           </div>
         ) : (
           items.map((n) => (
-            <div key={n.id} className="p-4 rounded-2xl border bg-indigo-50/40 dark:bg-indigo-950/20 border-indigo-200 dark:border-indigo-800 flex items-start gap-3">
-              <Bell className="w-4 h-4 text-indigo-500 mt-0.5" />
-              <div>
-                <div className="text-sm font-semibold">{n.title}</div>
-                <div className="text-xs text-slate-500 mt-0.5">{n.message}</div>
-                <div className="text-[11px] text-slate-400 mt-1">{n.type} • {formatDate(n.created_at)}</div>
+            <div key={n.id} className="p-4 rounded-2xl border bg-indigo-50/40 dark:bg-indigo-950/20 border-indigo-200 dark:border-indigo-800 flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <Bell className="w-4 h-4 text-indigo-500 mt-0.5" />
+                <div>
+                  <div className="text-sm font-semibold">{n.title}</div>
+                  <div className="text-xs text-slate-500 mt-0.5">{n.message}</div>
+                  <div className="text-[11px] text-slate-400 mt-1">{n.type} • {formatDate(n.created_at)}</div>
+                </div>
               </div>
+              {n.rawId && (
+                <button
+                  onClick={() => markRead(n.rawId)}
+                  className="px-2.5 py-1 rounded-lg border border-indigo-200 dark:border-indigo-700 text-[11px] font-medium hover:bg-white dark:hover:bg-slate-900 cursor-pointer shrink-0"
+                >
+                  Dismiss
+                </button>
+              )}
             </div>
           ))
         )}
@@ -148,6 +170,7 @@ export function NotificationsPage() {
 }
 
 export function SettingsPage() {
+  const { entities, refreshMetadata } = useMetadata();
   const [settings, setSettings] = useState<Record<string, string>>({});
   const [statuses, setStatuses] = useState<StatusItem[]>([]);
   const [newStatus, setNewStatus] = useState('');
@@ -156,6 +179,25 @@ export function SettingsPage() {
   const [restoreFile, setRestoreFile] = useState<File | null>(null);
   const [restoreResult, setRestoreResult] = useState('');
   const [savedMsg, setSavedMsg] = useState('');
+  const [smtpTestMsg, setSmtpTestMsg] = useState('');
+
+  // Metadata / Custom fields editor
+  const [selectedEntity, setSelectedEntity] = useState('clients');
+  const [labelEdits, setLabelEdits] = useState<Record<string, string>>({});
+  const [metaMsg, setMetaMsg] = useState('');
+  const [newField, setNewField] = useState<{
+    label: string;
+    type: MetadataFieldType;
+    options: string;
+    required: boolean;
+    showInList: boolean;
+  }>({
+    label: '',
+    type: 'text',
+    options: '',
+    required: false,
+    showInList: true,
+  });
 
   const load = () => {
     api<{ settings: Record<string, string>; statuses: StatusItem[] }>('/api/settings')
@@ -170,11 +212,67 @@ export function SettingsPage() {
     load();
   }, []);
 
+  useEffect(() => {
+    const schema = entities[selectedEntity];
+    if (!schema) return;
+    const map: Record<string, string> = {};
+    for (const f of schema.fields) map[f.name] = f.label;
+    setLabelEdits(map);
+  }, [selectedEntity, entities]);
+
+  const saveLabels = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setMetaMsg('');
+    await api(`/api/metadata/${selectedEntity}/labels`, {
+      method: 'PUT',
+      body: JSON.stringify({ labelOverrides: labelEdits }),
+    });
+    await refreshMetadata();
+    setMetaMsg('Field labels updated.');
+    setTimeout(() => setMetaMsg(''), 3000);
+  };
+
+  const addCustomField = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setMetaMsg('');
+    if (!newField.label.trim()) return;
+    try {
+      await api(`/api/metadata/${selectedEntity}/custom-fields`, {
+        method: 'POST',
+        body: JSON.stringify(newField),
+      });
+      setNewField({ label: '', type: 'text', options: '', required: false, showInList: true });
+      await refreshMetadata();
+      setMetaMsg('Custom field added.');
+      setTimeout(() => setMetaMsg(''), 3000);
+    } catch (err: any) {
+      setMetaMsg(err.message || 'Failed to add custom field');
+    }
+  };
+
+  const removeCustomField = async (fieldName: string) => {
+    if (!confirm(`Remove custom field "${fieldName}"?`)) return;
+    await api(`/api/metadata/${selectedEntity}/custom-fields/${fieldName}`, { method: 'DELETE' });
+    await refreshMetadata();
+    setMetaMsg('Custom field removed.');
+  };
+
   const saveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     await api('/api/settings', { method: 'PUT', body: JSON.stringify({ settings }) });
     setSavedMsg('Settings saved.');
     setTimeout(() => setSavedMsg(''), 3000);
+  };
+
+  const testSmtp = async () => {
+    setSmtpTestMsg('Testing...');
+    try {
+      await api('/api/settings', { method: 'PUT', body: JSON.stringify({ settings }) });
+      const res = await api<{ message: string }>('/api/email/test-smtp', { method: 'POST' });
+      setSmtpTestMsg(res.message);
+    } catch (err: any) {
+      setSmtpTestMsg(err.message || 'SMTP test failed');
+    }
   };
 
   const addStatus = async (e: React.FormEvent) => {
@@ -235,6 +333,53 @@ export function SettingsPage() {
         <button type="submit" className="px-4 py-2 rounded-xl bg-indigo-600 text-white font-semibold cursor-pointer">Save Settings</button>
       </form>
 
+      {/* SMTP Email Settings */}
+      <form onSubmit={saveSettings} className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-4 text-xs">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold">SMTP Email Settings (Single Email Sending)</h2>
+            <p className="text-slate-500 mt-0.5">Provide your own SMTP server credentials to send single client emails directly from ClientKhata.</p>
+          </div>
+          {smtpTestMsg && <span className="font-medium text-indigo-600">{smtpTestMsg}</span>}
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label className="block font-medium mb-1">SMTP Host</label>
+            <input placeholder="smtp.gmail.com" value={settings.smtp_host || ''} onChange={(e) => setSettings({ ...settings, smtp_host: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800" />
+          </div>
+          <div>
+            <label className="block font-medium mb-1">SMTP Port</label>
+            <input placeholder="587" value={settings.smtp_port || '587'} onChange={(e) => setSettings({ ...settings, smtp_port: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800" />
+          </div>
+          <div>
+            <label className="block font-medium mb-1">Encryption / TLS</label>
+            <select value={settings.smtp_secure || 'false'} onChange={(e) => setSettings({ ...settings, smtp_secure: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
+              <option value="false">STARTTLS (Port 587)</option>
+              <option value="true">SSL/TLS (Port 465)</option>
+            </select>
+          </div>
+          <div>
+            <label className="block font-medium mb-1">SMTP Username</label>
+            <input placeholder="you@domain.com" value={settings.smtp_user || ''} onChange={(e) => setSettings({ ...settings, smtp_user: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800" />
+          </div>
+          <div>
+            <label className="block font-medium mb-1">SMTP Password / App Password</label>
+            <input type="password" placeholder="••••••••" value={settings.smtp_pass || ''} onChange={(e) => setSettings({ ...settings, smtp_pass: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800" />
+          </div>
+          <div>
+            <label className="block font-medium mb-1">From Name & Email</label>
+            <div className="flex gap-2">
+              <input placeholder="Agency Name" value={settings.smtp_from_name || ''} onChange={(e) => setSettings({ ...settings, smtp_from_name: e.target.value })} className="w-1/2 px-2.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800" />
+              <input placeholder="hello@domain.com" value={settings.smtp_from_email || ''} onChange={(e) => setSettings({ ...settings, smtp_from_email: e.target.value })} className="w-1/2 px-2.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800" />
+            </div>
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button type="submit" className="px-4 py-2 rounded-xl bg-indigo-600 text-white font-semibold cursor-pointer">Save SMTP Settings</button>
+          <button type="button" onClick={testSmtp} className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-medium cursor-pointer">Test SMTP Connection</button>
+        </div>
+      </form>
+
       <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3 text-xs">
         <h2 className="text-sm font-semibold">Custom Lead / Client Statuses</h2>
         <div className="flex flex-wrap gap-2">
@@ -246,6 +391,142 @@ export function SettingsPage() {
           <input placeholder="Add custom status..." value={newStatus} onChange={(e) => setNewStatus(e.target.value)} className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800" />
           <button type="submit" className="px-4 py-2 rounded-lg bg-indigo-600 text-white font-semibold cursor-pointer">Add Status</button>
         </form>
+      </div>
+
+      {/* JSON Metadata Schema & Custom Fields */}
+      <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-4 text-xs">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold flex items-center gap-2">
+              <Sliders className="w-4 h-4 text-indigo-500" /> Entity Metadata Schema, Labels & Custom Fields
+            </h2>
+            <p className="text-slate-500 mt-0.5">
+              Driven by <code className="font-mono">metadata/entities.json</code> + local SQLite overrides. Rename labels or add custom fields without code changes.
+            </p>
+          </div>
+          {metaMsg && <span className="text-emerald-600 font-semibold">{metaMsg}</span>}
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          {Object.values(entities).map((ent) => (
+            <button
+              key={ent.entity}
+              type="button"
+              onClick={() => setSelectedEntity(ent.entity)}
+              className={`px-3 py-1.5 rounded-lg font-medium border cursor-pointer ${
+                selectedEntity === ent.entity
+                  ? 'bg-indigo-600 text-white border-indigo-600'
+                  : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700'
+              }`}
+            >
+              {ent.pluralLabel}
+            </button>
+          ))}
+        </div>
+
+        {entities[selectedEntity] && (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 pt-2">
+            <form onSubmit={saveLabels} className="space-y-3">
+              <div className="font-semibold text-slate-700 dark:text-slate-200">
+                Rename Field Labels ({entities[selectedEntity].pluralLabel})
+              </div>
+              <div className="max-h-72 overflow-y-auto space-y-2 pr-1">
+                {entities[selectedEntity].fields.map((f) => (
+                  <div key={f.name} className="flex items-center gap-2">
+                    <span className="w-36 font-mono text-[11px] text-slate-400 truncate">{f.name}</span>
+                    <input
+                      value={labelEdits[f.name] ?? f.label}
+                      onChange={(e) => setLabelEdits((prev) => ({ ...prev, [f.name]: e.target.value }))}
+                      className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                    />
+                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500">
+                      {f.type}
+                    </span>
+                    {f.isCustom && (
+                      <button
+                        type="button"
+                        onClick={() => removeCustomField(f.name)}
+                        title="Delete custom field"
+                        className="p-1 text-rose-500 hover:bg-rose-50 rounded cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+              <button type="submit" className="px-4 py-2 rounded-xl bg-indigo-600 text-white font-semibold cursor-pointer">
+                Save Label Overrides
+              </button>
+            </form>
+
+            <form onSubmit={addCustomField} className="space-y-3 p-4 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800">
+              <div className="font-semibold text-slate-700 dark:text-slate-200">
+                Add Custom Field to {entities[selectedEntity].pluralLabel}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-medium mb-1">Field Label *</label>
+                  <input
+                    required
+                    placeholder="e.g. GSTIN, Referral Partner"
+                    value={newField.label}
+                    onChange={(e) => setNewField({ ...newField, label: e.target.value })}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium mb-1">Field Type</label>
+                  <select
+                    value={newField.type}
+                    onChange={(e) => setNewField({ ...newField, type: e.target.value as MetadataFieldType })}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+                  >
+                    <option value="text">Text</option>
+                    <option value="number">Number</option>
+                    <option value="date">Date</option>
+                    <option value="select">Dropdown</option>
+                    <option value="checkbox">Checkbox</option>
+                    <option value="textarea">Long Text</option>
+                  </select>
+                </div>
+              </div>
+              {newField.type === 'select' && (
+                <div>
+                  <label className="block font-medium mb-1">Dropdown Options (comma-separated) *</label>
+                  <input
+                    required
+                    placeholder="Option A, Option B, Option C"
+                    value={newField.options}
+                    onChange={(e) => setNewField({ ...newField, options: e.target.value })}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+                  />
+                </div>
+              )}
+              <div className="flex flex-wrap gap-4">
+                <label className="flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={newField.required}
+                    onChange={(e) => setNewField({ ...newField, required: e.target.checked })}
+                  />
+                  Required
+                </label>
+                <label className="flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={newField.showInList}
+                    onChange={(e) => setNewField({ ...newField, showInList: e.target.checked })}
+                  />
+                  Show in List & Filters
+                </label>
+              </div>
+              <button type="submit" className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 text-white font-semibold cursor-pointer">
+                <Plus className="w-3.5 h-3.5" /> Add Custom Field
+              </button>
+            </form>
+          </div>
+        )}
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

@@ -147,9 +147,7 @@ CREATE TABLE IF NOT EXISTS activities (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
   client_id  INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
   project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL,
-  type       TEXT NOT NULL CHECK (type IN ('New Client Added','Phone Call','WhatsApp','Personal Meeting','Email',
-             'Proposal Sent','Project Started','Status Changed','Payment Received','Report Delivered',
-             'Project Completed','Note','Archived')),
+  type       TEXT NOT NULL,
   text       TEXT,
   created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))

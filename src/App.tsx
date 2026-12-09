@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
+import { MetadataProvider } from './context/MetadataContext';
 import { Layout, type NavKey } from './components/Layout';
 import { ClientFormModal } from './components/ClientFormModal';
 import { WhatsAppModal } from './components/WhatsAppModal';
@@ -9,14 +10,21 @@ import { DashboardPage } from './pages/DashboardPage';
 import { ClientsPage } from './pages/ClientsPage';
 import { ClientProfilePage } from './pages/ClientProfilePage';
 import { LeadsPage } from './pages/LeadsPage';
+import { CalendarPage } from './pages/CalendarPage';
+import { TasksPage } from './pages/TasksPage';
 import { FollowupsPage } from './pages/FollowupsPage';
 import { MeetingsPage } from './pages/MeetingsPage';
 import { ProjectsPage } from './pages/ProjectsPage';
 import { CompletedProjectsPage } from './pages/CompletedProjectsPage';
 import { ReportsPortfolioPage } from './pages/ReportsPortfolioPage';
 import { WhatsAppPage } from './pages/WhatsAppPage';
+import { EmailPage } from './pages/EmailPage';
+import { TicketsPage } from './pages/TicketsPage';
 import { PaymentsPage } from './pages/PaymentsPage';
+import { ServicesPage } from './pages/ServicesPage';
+import { InvoicesPage } from './pages/InvoicesPage';
 import { DocumentsPage } from './pages/DocumentsPage';
+import { WorkflowsPage } from './pages/WorkflowsPage';
 import { AnalyticsPage, NotificationsPage, SettingsPage, TeamPage } from './pages/AdminPages';
 import type { Client } from './types';
 
@@ -101,6 +109,8 @@ function AppContent() {
           refreshKey={refreshKey}
         />
       )}
+      {activePage === 'calendar' && <CalendarPage onNavigate={navigate} />}
+      {activePage === 'tasks' && <TasksPage />}
       {activePage === 'followups' && <FollowupsPage onOpenWhatsApp={openWhatsApp} />}
       {activePage === 'meetings' && <MeetingsPage onOpenWhatsApp={openWhatsApp} />}
       {activePage === 'projects' && <ProjectsPage />}
@@ -116,8 +126,13 @@ function AppContent() {
           }
         />
       )}
+      {activePage === 'email' && <EmailPage onNavigate={navigate} />}
+      {activePage === 'tickets' && <TicketsPage />}
       {activePage === 'payments' && <PaymentsPage onOpenWhatsApp={openWhatsApp} />}
+      {activePage === 'services' && <ServicesPage />}
+      {activePage === 'invoices' && <InvoicesPage onOpenWhatsApp={openWhatsApp} />}
       {activePage === 'documents' && <DocumentsPage />}
+      {activePage === 'workflows' && <WorkflowsPage />}
       {activePage === 'team' && <TeamPage />}
       {activePage === 'analytics' && <AnalyticsPage />}
       {activePage === 'notifications' && <NotificationsPage />}
@@ -150,7 +165,9 @@ export default function App() {
   return (
     <ThemeProvider>
       <AuthProvider>
-        <AppContent />
+        <MetadataProvider>
+          <AppContent />
+        </MetadataProvider>
       </AuthProvider>
     </ThemeProvider>
   );

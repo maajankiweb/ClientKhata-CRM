@@ -2,6 +2,35 @@
 
 All notable changes to **ClientKhata** will be documented in this file.
 
+## [1.4.0] - Phase 4 (Support Tickets & Light SMTP Email)
+
+### Added
+- **Support Tickets & Issues**: Per-client ticket tracking (`tickets` table, `TCK-001` codes) with subject, description, priority (`Low`, `Medium`, `High`, `Urgent`), status (`Open`, `In Progress`, `Waiting on Client`, `Resolved`, `Closed`), assigned user, automatic `resolved_date`, and client profile integration.
+- **Email Templates & Single Email via SMTP**: Starter and custom email templates (`email_templates` table), Settings SMTP configuration + connection test, single-recipient email composer via `nodemailer` logged in `email_log` and `activities` timeline (mass email explicitly blocked).
+
+## [1.3.0] - Phase 3 (Workflows, Custom Fields & Public Lead Form)
+
+### Added
+- **Workflow Rules Engine**: Triggers (`lead_created`, `status_changed`, `followup_overdue`, `payment_overdue`, `inactive_days`) and actions (`create_task`, `create_followup`, `change_status`, `add_activity`, `show_notification`) with 4 default rules that can be enabled/disabled or extended.
+- **Custom Fields in Lists, Filters & CSV/Excel Exports**: Admin-added custom fields (`text`, `number`, `date`, `select`, `checkbox`) on Clients & Projects now appear across forms, list columns, filter bars, and CSV/Excel exports.
+- **Public Lead Capture Form**: Standalone `/lead-form` page and copyable HTML/iframe embed snippets creating `New Lead` records with source `Website`, protected by a honeypot trap and IP rate limiter (10 requests / 15 min).
+
+## [1.2.0] - Phase 2 (Reports, Customizable Dashboard, Services & Invoices)
+
+### Added
+- **Services Catalog**: Manage reusable agency services (`services` table, `SRV-001` codes) with default price, tax %, and category.
+- **Quotations & Invoices**: Create auto-numbered `QT-001` / `INV-001` documents with line items, discount, tax, local PDF generation (`/api/invoices/:id/pdf`), status tracking (`Draft`, `Sent`, `Accepted`, `Paid`, `Overdue`), generated covering WhatsApp/email message text, and automatic payment linking when marked `Paid`.
+- **Saved Reports Builder**: Filterable reports (date range, source, status, assigned user) with Table, Bar, Line, and Pie/Donut chart output and CSV/Excel export.
+- **Customizable Dashboard**: Per-user layout preferences (`dashboard_layouts` table) to show, hide, and reorder KPI cards and charts/widgets.
+
+## [1.1.0] - Phase 1 (Pipeline, Calendar, Tasks & Metadata)
+
+### Added
+- **Kanban Pipeline & Deals**: Drag-and-drop Kanban board for leads and multi-opportunity deals (`deals` table, `D-001` codes) with `deal_value`, `expected_close_date`, `probability`, `lost_reason`, stage pipeline totals, and automatic `"Status Changed"` activity logging.
+- **Calendar View**: Month, Week, and Day views color-coding follow-ups, meetings, project deadlines, and tasks with click-to-open detail/action modals.
+- **Tasks Module**: Full Tasks management (`tasks` table, `T-001` codes) linked to clients, projects, and assigned team members, plus "My Tasks" and "Overdue Tasks" widgets on the dashboard.
+- **JSON Metadata Schema & Migrations**: `metadata/entities.json` and `migrations/001_phase1.sql` (`schema_migrations` tracking) enabling safe schema upgrades and Settings-based label overrides and custom fields.
+
 ## [1.0.0] - 2026-12-09
 
 ### Added

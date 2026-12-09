@@ -8,13 +8,17 @@ import { requireAuth, requireRole } from '../auth.js';
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 100 * 1024 * 1024 } });
 const router = Router();
 
-router.get('/', requireAuth, (_req, res) => {
+router.get('/', requireAuth, (req: any, res) => {
   const rows = db.prepare("SELECT key, value FROM settings WHERE key NOT LIKE '\\_%' ESCAPE '\\'").all() as {
     key: string;
     value: string;
   }[];
   const settings: Record<string, string> = {};
-  for (const r of rows) settings[r.key] = r.value || '';
+  const isAdmin = req.user?.role === 'super_admin' || req.user?.role === 'admin';
+  for (const r of rows) {
+    if (r.key === 'smtp_pass' && !isAdmin) continue;
+    settings[r.key] = r.value || '';
+  }
   const statuses = db.prepare('SELECT * FROM statuses ORDER BY sort_order ASC, id ASC').all();
   res.json({ settings, statuses });
 });

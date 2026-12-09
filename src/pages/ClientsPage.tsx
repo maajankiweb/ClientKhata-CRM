@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Search, Plus, MessageCircle, Edit, Archive, Trash2, Download, Eye, ArrowUpDown } from 'lucide-react';
 import { api, getToken } from '../lib/api';
 import { CLIENT_SOURCES, formatINR, statusColor } from '../lib/format';
+import { parseCustomData, useMetadata } from '../context/MetadataContext';
 import type { Client, StatusItem } from '../types';
 
 interface ClientsPageProps {
@@ -13,12 +14,14 @@ interface ClientsPageProps {
 }
 
 export function ClientsPage({ onOpenProfile, onAddClient, onEditClient, onOpenWhatsApp, refreshKey }: ClientsPageProps) {
+  const { getCustomFields, getFieldLabel } = useMetadata();
   const [clients, setClients] = useState<Client[]>([]);
   const [statuses, setStatuses] = useState<StatusItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [statusId, setStatusId] = useState('');
   const [source, setSource] = useState('');
+  const [customFilters, setCustomFilters] = useState<Record<string, string>>({});
   const [showArchived, setShowArchived] = useState(false);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [sortBy, setSortBy] = useState<'id' | 'name' | 'total_budget' | 'total_due'>('id');
@@ -48,14 +51,33 @@ export function ClientsPage({ onOpenProfile, onAddClient, onEditClient, onOpenWh
     load();
   }, [search, statusId, source, showArchived, refreshKey]);
 
+  const customFields = getCustomFields('clients');
+  const listCustomFields = customFields.filter((f) => f.showInList);
+  const filterCustomFields = customFields.filter((f) => f.filterable);
+
   const sorted = useMemo(() => {
-    return [...clients].sort((a, b) => {
+    const filtered = clients.filter((c) => {
+      const data = parseCustomData(c.custom_data);
+      for (const cf of filterCustomFields) {
+        const fVal = customFilters[cf.name];
+        if (!fVal) continue;
+        const raw = data[cf.name];
+        if (cf.type === 'checkbox') {
+          if (fVal === 'true' && !raw) return false;
+          if (fVal === 'false' && raw) return false;
+        } else if (!String(raw ?? '').toLowerCase().includes(fVal.toLowerCase())) {
+          return false;
+        }
+      }
+      return true;
+    });
+    return filtered.sort((a, b) => {
       const av = (a as any)[sortBy] ?? '';
       const bv = (b as any)[sortBy] ?? '';
       const cmp = typeof av === 'number' && typeof bv === 'number' ? av - bv : String(av).localeCompare(String(bv));
       return sortDir === 'asc' ? cmp : -cmp;
     });
-  }, [clients, sortBy, sortDir]);
+  }, [clients, sortBy, sortDir, customFilters, filterCustomFields]);
 
   const totalPages = Math.max(1, Math.ceil(sorted.length / pageSize));
   const paged = sorted.slice((page - 1) * pageSize, page * pageSize);
@@ -148,6 +170,39 @@ export function ClientsPage({ onOpenProfile, onAddClient, onEditClient, onOpenWh
           <input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />
           Archived
         </label>
+
+        {filterCustomFields.map((cf) =>
+          cf.type === 'select' ? (
+            <select
+              key={cf.name}
+              value={customFilters[cf.name] || ''}
+              onChange={(e) => { setCustomFilters((p) => ({ ...p, [cf.name]: e.target.value })); setPage(1); }}
+              className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
+            >
+              <option value="">All {cf.label}</option>
+              {(cf.options || []).map((opt) => <option key={opt} value={opt}>{opt}</option>)}
+            </select>
+          ) : cf.type === 'checkbox' ? (
+            <select
+              key={cf.name}
+              value={customFilters[cf.name] || ''}
+              onChange={(e) => { setCustomFilters((p) => ({ ...p, [cf.name]: e.target.value })); setPage(1); }}
+              className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
+            >
+              <option value="">{cf.label}: Any</option>
+              <option value="true">{cf.label}: Yes</option>
+              <option value="false">{cf.label}: No</option>
+            </select>
+          ) : (
+            <input
+              key={cf.name}
+              value={customFilters[cf.name] || ''}
+              onChange={(e) => { setCustomFilters((p) => ({ ...p, [cf.name]: e.target.value })); setPage(1); }}
+              placeholder={`Filter ${cf.label}...`}
+              className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs w-36"
+            />
+          )
+        )}
       </div>
 
       {selectedIds.length > 0 && (
@@ -179,8 +234,11 @@ export function ClientsPage({ onOpenProfile, onAddClient, onEditClient, onOpenWh
                   <span className="inline-flex items-center gap-1">Client <ArrowUpDown className="w-3 h-3" /></span>
                 </th>
                 <th className="p-3">Contact & City</th>
-                <th className="p-3">Status</th>
-                <th className="p-3">Service</th>
+                <th className="p-3">{getFieldLabel('clients', 'status_id', 'Status')}</th>
+                <th className="p-3">{getFieldLabel('clients', 'service_required', 'Service')}</th>
+                {listCustomFields.map((cf) => (
+                  <th key={cf.name} className="p-3">{cf.label}</th>
+                ))}
                 <th className="p-3 cursor-pointer" onClick={() => toggleSort('total_budget')}>
                   <span className="inline-flex items-center gap-1">Budget <ArrowUpDown className="w-3 h-3" /></span>
                 </th>
@@ -192,11 +250,13 @@ export function ClientsPage({ onOpenProfile, onAddClient, onEditClient, onOpenWh
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
               {loading ? (
-                <tr><td colSpan={8} className="p-8 text-center text-slate-400">Loading clients...</td></tr>
+                <tr><td colSpan={8 + listCustomFields.length} className="p-8 text-center text-slate-400">Loading clients...</td></tr>
               ) : paged.length === 0 ? (
-                <tr><td colSpan={8} className="p-8 text-center text-slate-400">No clients found.</td></tr>
+                <tr><td colSpan={8 + listCustomFields.length} className="p-8 text-center text-slate-400">No clients found.</td></tr>
               ) : (
-                paged.map((c) => (
+                paged.map((c) => {
+                  const cfData = parseCustomData(c.custom_data);
+                  return (
                   <tr key={c.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                     <td className="p-3">
                       <input
@@ -236,6 +296,14 @@ export function ClientsPage({ onOpenProfile, onAddClient, onEditClient, onOpenWh
                       </span>
                     </td>
                     <td className="p-3">{c.service_required || '—'}</td>
+                    {listCustomFields.map((cf) => {
+                      const v = cfData[cf.name];
+                      return (
+                        <td key={cf.name} className="p-3">
+                          {cf.type === 'checkbox' ? (v ? 'Yes' : 'No') : v || '—'}
+                        </td>
+                      );
+                    })}
                     <td className="p-3 font-medium">{formatINR(c.total_budget)}</td>
                     <td className="p-3 font-semibold text-rose-600">{formatINR(c.total_due)}</td>
                     <td className="p-3">
@@ -247,7 +315,8 @@ export function ClientsPage({ onOpenProfile, onAddClient, onEditClient, onOpenWh
                       </div>
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>

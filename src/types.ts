@@ -38,6 +38,11 @@ export interface Client {
   next_followup_date: string | null;
   notes: string | null;
   archived: number;
+  deal_value?: number;
+  expected_close_date?: string | null;
+  probability?: number;
+  lost_reason?: string | null;
+  custom_data?: string | Record<string, any>;
   total_budget?: number;
   total_received?: number;
   total_due?: number;
@@ -70,8 +75,221 @@ export interface Project {
   deliverables: string | null;
   internal_notes: string | null;
   client_feedback: string | null;
+  custom_data?: string | Record<string, any>;
   created_at: string;
   updated_at: string;
+}
+
+export interface Deal {
+  id: number;
+  code: string;
+  client_id: number;
+  client_name?: string;
+  business_name?: string | null;
+  client_code?: string;
+  whatsapp?: string | null;
+  phone?: string | null;
+  title: string;
+  service: string | null;
+  status_id: number;
+  status_name?: string;
+  is_closed?: number;
+  deal_value: number;
+  expected_close_date: string | null;
+  probability: number;
+  lost_reason: string | null;
+  next_followup_date: string | null;
+  assigned_to: number | null;
+  assigned_name?: string | null;
+  notes: string | null;
+  custom_data?: string | Record<string, any>;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TaskItem {
+  id: number;
+  code: string;
+  title: string;
+  description: string | null;
+  due_date: string | null;
+  priority: 'High' | 'Medium' | 'Low';
+  status: 'Todo' | 'In Progress' | 'Blocked' | 'Done';
+  client_id: number | null;
+  client_name?: string | null;
+  client_code?: string | null;
+  project_id: number | null;
+  project_name?: string | null;
+  project_code?: string | null;
+  assigned_to: number | null;
+  assigned_name?: string | null;
+  completed_at: string | null;
+  is_overdue?: number;
+  custom_data?: string | Record<string, any>;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CalendarEvent {
+  id: string;
+  rawId: number;
+  kind: 'followup' | 'meeting' | 'project' | 'task';
+  date: string;
+  time: string;
+  title: string;
+  subtitle: string;
+  status: string;
+  priority?: string;
+  client_id?: number | null;
+  raw: any;
+}
+
+export type MetadataFieldType =
+  | 'text'
+  | 'textarea'
+  | 'number'
+  | 'currency'
+  | 'date'
+  | 'select'
+  | 'checkbox'
+  | 'email'
+  | 'phone';
+
+export interface EntityFieldSchema {
+  name: string;
+  label: string;
+  type: MetadataFieldType;
+  required?: boolean;
+  readOnly?: boolean;
+  minLength?: number;
+  maxLength?: number;
+  min?: number;
+  max?: number;
+  pattern?: string;
+  options?: string[];
+  optionsSource?: 'statuses' | 'clients' | 'projects' | 'users';
+  isSystem?: boolean;
+  isCustom?: boolean;
+  showInList?: boolean;
+  showInDetail?: boolean;
+  filterable?: boolean;
+  sortable?: boolean;
+  exportable?: boolean;
+}
+
+export interface EntitySchema {
+  entity: string;
+  label: string;
+  pluralLabel: string;
+  fields: EntityFieldSchema[];
+  layout: {
+    listColumns: string[];
+    detailSections: { title: string; fields: string[] }[];
+  };
+}
+
+export interface ServiceItem {
+  id: number;
+  code: string;
+  name: string;
+  description: string | null;
+  default_price: number;
+  tax_pct: number;
+  category: string;
+  is_active: number;
+  created_at: string;
+}
+
+export interface InvoiceLineItem {
+  id?: number;
+  service_id?: number | null;
+  name: string;
+  description?: string | null;
+  quantity: number;
+  unit_price: number;
+  tax_pct: number;
+  line_total?: number;
+}
+
+export interface InvoiceRecord {
+  id: number;
+  number: string;
+  doc_type: 'Quotation' | 'Invoice';
+  client_id: number;
+  client_name?: string;
+  business_name?: string | null;
+  whatsapp?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  project_id: number | null;
+  project_name?: string | null;
+  status: 'Draft' | 'Sent' | 'Accepted' | 'Paid' | 'Overdue';
+  issue_date: string;
+  due_date: string | null;
+  subtotal: number;
+  discount: number;
+  tax_total: number;
+  total: number;
+  notes: string | null;
+  message_text: string | null;
+  payment_id: number | null;
+  items: InvoiceLineItem[];
+  created_at: string;
+}
+
+export interface SavedReport {
+  id: number;
+  name: string;
+  entity: string;
+  filters_json: string;
+  chart_type: 'bar' | 'line' | 'pie';
+  group_by: string;
+  creator_name?: string;
+  created_at: string;
+}
+
+export interface TicketRecord {
+  id: number;
+  code: string;
+  client_id: number;
+  client_name?: string;
+  client_code?: string;
+  business_name?: string | null;
+  subject: string;
+  description: string | null;
+  priority: 'Low' | 'Medium' | 'High' | 'Urgent';
+  status: 'Open' | 'In Progress' | 'Waiting on Client' | 'Resolved' | 'Closed';
+  assigned_to: number | null;
+  assigned_name?: string | null;
+  resolved_date: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface EmailTemplate {
+  id: number;
+  name: string;
+  category: string;
+  subject: string;
+  body: string;
+  is_active: number;
+  created_at: string;
+}
+
+export interface EmailLogRecord {
+  id: number;
+  client_id: number;
+  client_name?: string;
+  client_code?: string;
+  template_id: number | null;
+  template_name?: string | null;
+  to_email: string;
+  subject: string;
+  body: string;
+  status: 'sent' | 'failed';
+  error_message?: string | null;
+  sender_name?: string | null;
+  created_at: string;
 }
 
 export interface Followup {

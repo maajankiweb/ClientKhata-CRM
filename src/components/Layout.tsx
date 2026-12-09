@@ -24,6 +24,13 @@ import {
   Plus,
   PanelLeftClose,
   PanelLeftOpen,
+  CalendarDays,
+  CheckSquare,
+  Package,
+  ReceiptText,
+  Zap,
+  LifeBuoy,
+  Mail,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
@@ -33,14 +40,21 @@ export type NavKey =
   | 'dashboard'
   | 'clients'
   | 'leads'
+  | 'calendar'
+  | 'tasks'
   | 'followups'
   | 'meetings'
   | 'projects'
   | 'completed-projects'
   | 'reports'
   | 'whatsapp'
+  | 'email'
+  | 'tickets'
   | 'payments'
+  | 'services'
+  | 'invoices'
   | 'documents'
+  | 'workflows'
   | 'team'
   | 'analytics'
   | 'notifications'
@@ -104,15 +118,22 @@ export function Layout({ activePage, onNavigate, onQuickAddClient, children }: L
   const navItems: NavItem[] = [
     { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { key: 'clients', label: 'All Clients', icon: Users },
-    { key: 'leads', label: 'Leads & Prospects', icon: UserPlus },
+    { key: 'leads', label: 'Leads & Pipeline', icon: UserPlus },
+    { key: 'calendar', label: 'Calendar', icon: CalendarDays },
+    { key: 'tasks', label: 'Tasks', icon: CheckSquare },
     { key: 'followups', label: 'Follow-ups', icon: CalendarClock },
     { key: 'meetings', label: 'Meetings & Visits', icon: Handshake },
     { key: 'projects', label: 'Projects', icon: FolderKanban },
     { key: 'completed-projects', label: 'Completed Projects', icon: CheckCircle2 },
     { key: 'reports', label: 'Reports & Portfolio', icon: FileBarChart2 },
     { key: 'whatsapp', label: 'WhatsApp Communication', icon: MessageCircle },
+    { key: 'email', label: 'Email & Templates', icon: Mail },
+    { key: 'tickets', label: 'Tickets & Issues', icon: LifeBuoy },
     { key: 'payments', label: 'Payments & Revenue', icon: IndianRupee },
+    { key: 'invoices', label: 'Quotations & Invoices', icon: ReceiptText },
+    { key: 'services', label: 'Services Catalog', icon: Package },
     { key: 'documents', label: 'Documents', icon: FileText },
+    { key: 'workflows', label: 'Workflows & Lead Form', icon: Zap },
     { key: 'team', label: 'Team Management', icon: UserCog },
     { key: 'analytics', label: 'Analytics & Reports', icon: TrendingUp },
     { key: 'notifications', label: 'Notifications', icon: Bell, badge: unreadCount },

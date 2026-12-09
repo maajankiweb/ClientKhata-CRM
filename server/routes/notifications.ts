@@ -1,10 +1,17 @@
 import { Router } from 'express';
 import { db } from '../db.js';
 import { requireAuth } from '../auth.js';
+import { evaluateTimeWorkflows } from '../workflows.js';
 
 const router = Router();
 
 router.get('/', requireAuth, (_req, res) => {
+  try {
+    evaluateTimeWorkflows();
+  } catch {
+    // non-fatal
+  }
+
   const overdueFu = db
     .prepare("SELECT id, client_name, due_date, next_action, bucket FROM v_followups WHERE bucket IN ('overdue', 'today') ORDER BY due_date ASC")
     .all() as any[];
@@ -17,7 +24,25 @@ router.get('/', requireAuth, (_req, res) => {
     )
     .all() as any[];
 
+  const wfNotifs = db
+    .prepare(
+      `SELECT wn.*, c.name AS client_name
+       FROM workflow_notifications wn
+       LEFT JOIN clients c ON c.id = wn.client_id
+       WHERE wn.is_read = 0
+       ORDER BY wn.id DESC LIMIT 30`
+    )
+    .all() as any[];
+
   const notifications = [
+    ...wfNotifs.map((w) => ({
+      id: `wf-${w.id}`,
+      rawId: w.id,
+      type: 'Workflow Automation',
+      title: w.title,
+      message: `${w.client_name ? `${w.client_name}: ` : ''}${w.message}`,
+      created_at: w.created_at,
+    })),
     ...overdueFu.map((f) => ({
       id: `fu-${f.id}`,
       type: f.bucket === 'overdue' ? 'Overdue Follow-up' : 'Follow-up Due Today',
@@ -35,6 +60,11 @@ router.get('/', requireAuth, (_req, res) => {
   ];
 
   res.json({ notifications, unreadCount: notifications.length });
+});
+
+router.post('/mark-read/:id', requireAuth, (req, res) => {
+  db.prepare('UPDATE workflow_notifications SET is_read = 1 WHERE id = ?').run(String(req.params.id));
+  res.json({ ok: true });
 });
 
 export default router;

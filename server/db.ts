@@ -2,6 +2,7 @@ import Database from 'better-sqlite3';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { runMigrations } from './migrations.js';
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 export const UPLOADS_DIR = path.resolve(DATA_DIR, 'files');
@@ -55,6 +56,7 @@ export function normalizePhone(val: any): string | null {
 export function initDatabase() {
   const schemaSql = fs.readFileSync(SCHEMA_PATH, 'utf8');
   db.exec(schemaSql);
+  runMigrations(db);
 
   // Create first super_admin on first run if no users exist
   const userCount = (db.prepare('SELECT COUNT(*) as c FROM users').get() as { c: number }).c;

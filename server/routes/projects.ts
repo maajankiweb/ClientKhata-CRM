@@ -51,8 +51,8 @@ router.post('/', requireAuth, requireRole('member'), (req: AuthRequest, res) => 
     .prepare(
       `INSERT INTO projects (
         client_id, name, description, status, progress, start_date, deadline,
-        budget, payment_due_date, assigned_to, deliverables, internal_notes, client_feedback
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        budget, payment_due_date, assigned_to, deliverables, internal_notes, client_feedback, custom_data
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .run(
       Number(b.client_id),
@@ -67,7 +67,8 @@ router.post('/', requireAuth, requireRole('member'), (req: AuthRequest, res) => 
       b.assigned_to ? Number(b.assigned_to) : req.user?.id || null,
       b.deliverables || null,
       b.internal_notes || null,
-      b.client_feedback || null
+      b.client_feedback || null,
+      typeof b.custom_data === 'string' ? b.custom_data : JSON.stringify(b.custom_data || {})
     );
 
   const projectId = Number(result.lastInsertRowid);
@@ -91,10 +92,16 @@ router.patch('/:id', requireAuth, requireRole('member'), (req, res) => {
   }
 
   const b = req.body || {};
+  const customDataJson =
+    b.custom_data !== undefined
+      ? typeof b.custom_data === 'string'
+        ? b.custom_data
+        : JSON.stringify(b.custom_data || {})
+      : existing.custom_data || '{}';
   db.prepare(
     `UPDATE projects SET
       name = ?, description = ?, status = ?, progress = ?, start_date = ?, deadline = ?,
-      budget = ?, payment_due_date = ?, deliverables = ?, internal_notes = ?, client_feedback = ?
+      budget = ?, payment_due_date = ?, deliverables = ?, internal_notes = ?, client_feedback = ?, custom_data = ?
      WHERE id = ?`
   ).run(
     b.name ?? existing.name,
@@ -108,6 +115,7 @@ router.patch('/:id', requireAuth, requireRole('member'), (req, res) => {
     b.deliverables !== undefined ? b.deliverables : existing.deliverables,
     b.internal_notes !== undefined ? b.internal_notes : existing.internal_notes,
     b.client_feedback !== undefined ? b.client_feedback : existing.client_feedback,
+    customDataJson,
     id
   );
 

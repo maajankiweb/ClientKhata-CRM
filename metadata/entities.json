@@ -1,0 +1,138 @@
+{
+  "version": 1,
+  "entities": {
+    "clients": {
+      "entity": "clients",
+      "label": "Client",
+      "pluralLabel": "Clients",
+      "fields": [
+        { "name": "code", "label": "Client ID", "type": "text", "required": false, "readOnly": true, "isSystem": true, "isCustom": false, "showInList": true, "showInDetail": true, "filterable": false, "sortable": true, "exportable": true },
+        { "name": "name", "label": "Client Name", "type": "text", "required": true, "minLength": 1, "maxLength": 120, "isSystem": true, "isCustom": false, "showInList": true, "showInDetail": true, "filterable": true, "sortable": true, "exportable": true },
+        { "name": "business_name", "label": "Business / Company Name", "type": "text", "required": false, "maxLength": 150, "isSystem": true, "isCustom": false, "showInList": true, "showInDetail": true, "filterable": true, "sortable": true, "exportable": true },
+        { "name": "contact_person", "label": "Contact Person", "type": "text", "required": false, "maxLength": 120, "isSystem": true, "isCustom": false, "showInList": false, "showInDetail": true, "filterable": false, "sortable": false, "exportable": true },
+        { "name": "phone", "label": "Phone Number", "type": "phone", "required": false, "pattern": "^[0-9]{10,15}$", "isSystem": true, "isCustom": false, "showInList": true, "showInDetail": true, "filterable": true, "sortable": false, "exportable": true },
+        { "name": "whatsapp", "label": "WhatsApp Number", "type": "phone", "required": false, "pattern": "^[0-9]{10,15}$", "isSystem": true, "isCustom": false, "showInList": true, "showInDetail": true, "filterable": true, "sortable": false, "exportable": true },
+        { "name": "email", "label": "Email", "type": "email", "required": false, "isSystem": true, "isCustom": false, "showInList": false, "showInDetail": true, "filterable": true, "sortable": false, "exportable": true },
+        { "name": "city", "label": "City", "type": "text", "required": false, "isSystem": true, "isCustom": false, "showInList": true, "showInDetail": true, "filterable": true, "sortable": true, "exportable": true },
+        { "name": "address", "label": "Address", "type": "text", "required": false, "isSystem": true, "isCustom": false, "showInList": false, "showInDetail": true, "filterable": false, "sortable": false, "exportable": true },
+        { "name": "status_id", "label": "Pipeline Stage", "type": "select", "required": true, "optionsSource": "statuses", "isSystem": true, "isCustom": false, "showInList": true, "showInDetail": true, "filterable": true, "sortable": true, "exportable": true },
+        { "name": "source", "label": "Lead Source", "type": "select", "required": true, "options": ["Website", "Referral", "Social Media", "Personal Visit", "WhatsApp", "Cold Call", "Other"], "isSystem": true, "isCustom": false, "showInList": true, "showInDetail": true, "filterable": true, "sortable": true, "exportable": true },
+        { "name": "service_required", "label": "Service Required", "type": "text", "required": false, "isSystem": true, "isCustom": false, "showInList": true, "showInDetail": true, "filterable": true, "sortable": false, "exportable": true },
+        { "name": "deal_value", "label": "Deal Value (₹)", "type": "currency", "required": false, "min": 0, "isSystem": true, "isCustom": false, "showInList": true, "showInDetail": true, "filterable": false, "sortable": true, "exportable": true },
+        { "name": "expected_close_date", "label": "Expected Close Date", "type": "date", "required": false, "isSystem": true, "isCustom": false, "showInList": false, "showInDetail": true, "filterable": true, "sortable": true, "exportable": true },
+        { "name": "probability", "label": "Win Probability (%)", "type": "number", "required": false, "min": 0, "max": 100, "isSystem": true, "isCustom": false, "showInList": false, "showInDetail": true, "filterable": false, "sortable": true, "exportable": true },
+        { "name": "lost_reason", "label": "Lost Reason", "type": "text", "required": false, "isSystem": true, "isCustom": false, "showInList": false, "showInDetail": true, "filterable": false, "sortable": false, "exportable": true },
+        { "name": "next_followup_date", "label": "Next Follow-up Date", "type": "date", "required": false, "isSystem": true, "isCustom": false, "showInList": false, "showInDetail": true, "filterable": true, "sortable": true, "exportable": true },
+        { "name": "assigned_to", "label": "Assigned Team Member", "type": "select", "required": false, "optionsSource": "users", "isSystem": true, "isCustom": false, "showInList": false, "showInDetail": true, "filterable": true, "sortable": false, "exportable": true },
+        { "name": "notes", "label": "Notes", "type": "textarea", "required": false, "isSystem": true, "isCustom": false, "showInList": false, "showInDetail": true, "filterable": false, "sortable": false, "exportable": true }
+      ],
+      "layout": {
+        "listColumns": ["code", "name", "phone", "status_id", "service_required", "deal_value", "total_budget", "total_due"],
+        "detailSections": [
+          { "title": "Contact & Business", "fields": ["name", "business_name", "contact_person", "phone", "whatsapp", "email", "city", "address"] },
+          { "title": "Lead & Deal Pipeline", "fields": ["status_id", "source", "service_required", "deal_value", "probability", "expected_close_date", "next_followup_date", "assigned_to", "lost_reason"] },
+          { "title": "Notes", "fields": ["notes"] }
+        ]
+      }
+    },
+    "projects": {
+      "entity": "projects",
+      "label": "Project",
+      "pluralLabel": "Projects",
+      "fields": [
+        { "name": "code", "label": "Project Code", "type": "text", "required": false, "readOnly": true, "isSystem": true, "isCustom": false, "showInList": true, "showInDetail": true, "filterable": false, "sortable": true, "exportable": true },
+        { "name": "client_id", "label": "Client", "type": "select", "required": true, "optionsSource": "clients", "isSystem": true, "isCustom": false, "showInList": true, "showInDetail": true, "filterable": true, "sortable": false, "exportable": true },
+        { "name": "name", "label": "Project Name", "type": "text", "required": true, "minLength": 1, "maxLength": 150, "isSystem": true, "isCustom": false, "showInList": true, "showInDetail": true, "filterable": true, "sortable": true, "exportable": true },
+        { "name": "status", "label": "Project Status", "type": "select", "required": true, "options": ["Not Started", "Planning", "In Progress", "Under Review", "Waiting for Client", "On Hold", "Completed", "Cancelled"], "isSystem": true, "isCustom": false, "showInList": true, "showInDetail": true, "filterable": true, "sortable": true, "exportable": true },
+        { "name": "budget", "label": "Budget (₹)", "type": "currency", "required": false, "min": 0, "isSystem": true, "isCustom": false, "showInList": true, "showInDetail": true, "filterable": false, "sortable": true, "exportable": true },
+        { "name": "progress", "label": "Progress (%)", "type": "number", "required": false, "min": 0, "max": 100, "isSystem": true, "isCustom": false, "showInList": true, "showInDetail": true, "filterable": false, "sortable": true, "exportable": true },
+        { "name": "start_date", "label": "Start Date", "type": "date", "required": false, "isSystem": true, "isCustom": false, "showInList": false, "showInDetail": true, "filterable": true, "sortable": true, "exportable": true },
+        { "name": "deadline", "label": "Deadline", "type": "date", "required": false, "isSystem": true, "isCustom": false, "showInList": true, "showInDetail": true, "filterable": true, "sortable": true, "exportable": true },
+        { "name": "payment_due_date", "label": "Payment Due Date", "type": "date", "required": false, "isSystem": true, "isCustom": false, "showInList": false, "showInDetail": true, "filterable": false, "sortable": true, "exportable": true },
+        { "name": "assigned_to", "label": "Assigned To", "type": "select", "required": false, "optionsSource": "users", "isSystem": true, "isCustom": false, "showInList": false, "showInDetail": true, "filterable": true, "sortable": false, "exportable": true },
+        { "name": "deliverables", "label": "Deliverables", "type": "textarea", "required": false, "isSystem": true, "isCustom": false, "showInList": false, "showInDetail": true, "filterable": false, "sortable": false, "exportable": true },
+        { "name": "description", "label": "Description", "type": "textarea", "required": false, "isSystem": true, "isCustom": false, "showInList": false, "showInDetail": true, "filterable": false, "sortable": false, "exportable": true }
+      ],
+      "layout": {
+        "listColumns": ["code", "name", "client_id", "budget", "progress", "deadline", "status"],
+        "detailSections": [
+          { "title": "Project Summary", "fields": ["client_id", "name", "status", "budget", "progress", "start_date", "deadline", "payment_due_date", "assigned_to"] },
+          { "title": "Scope & Deliverables", "fields": ["deliverables", "description"] }
+        ]
+      }
+    },
+    "deals": {
+      "entity": "deals",
+      "label": "Deal",
+      "pluralLabel": "Deals",
+      "fields": [
+        { "name": "code", "label": "Deal Code", "type": "text", "required": false, "readOnly": true, "isSystem": true, "isCustom": false, "showInList": true, "showInDetail": true, "filterable": false, "sortable": true, "exportable": true },
+        { "name": "title", "label": "Deal Title", "type": "text", "required": true, "minLength": 1, "maxLength": 150, "isSystem": true, "isCustom": false, "showInList": true, "showInDetail": true, "filterable": true, "sortable": true, "exportable": true },
+        { "name": "client_id", "label": "Client", "type": "select", "required": true, "optionsSource": "clients", "isSystem": true, "isCustom": false, "showInList": true, "showInDetail": true, "filterable": true, "sortable": false, "exportable": true },
+        { "name": "service", "label": "Service", "type": "text", "required": false, "isSystem": true, "isCustom": false, "showInList": true, "showInDetail": true, "filterable": true, "sortable": false, "exportable": true },
+        { "name": "status_id", "label": "Stage", "type": "select", "required": true, "optionsSource": "statuses", "isSystem": true, "isCustom": false, "showInList": true, "showInDetail": true, "filterable": true, "sortable": true, "exportable": true },
+        { "name": "deal_value", "label": "Deal Value (₹)", "type": "currency", "required": true, "min": 0, "isSystem": true, "isCustom": false, "showInList": true, "showInDetail": true, "filterable": false, "sortable": true, "exportable": true },
+        { "name": "probability", "label": "Probability (%)", "type": "number", "required": false, "min": 0, "max": 100, "isSystem": true, "isCustom": false, "showInList": true, "showInDetail": true, "filterable": false, "sortable": true, "exportable": true },
+        { "name": "expected_close_date", "label": "Expected Close Date", "type": "date", "required": false, "isSystem": true, "isCustom": false, "showInList": true, "showInDetail": true, "filterable": true, "sortable": true, "exportable": true },
+        { "name": "next_followup_date", "label": "Next Follow-up Date", "type": "date", "required": false, "isSystem": true, "isCustom": false, "showInList": true, "showInDetail": true, "filterable": true, "sortable": true, "exportable": true },
+        { "name": "lost_reason", "label": "Lost Reason", "type": "text", "required": false, "isSystem": true, "isCustom": false, "showInList": false, "showInDetail": true, "filterable": false, "sortable": false, "exportable": true },
+        { "name": "assigned_to", "label": "Owner", "type": "select", "required": false, "optionsSource": "users", "isSystem": true, "isCustom": false, "showInList": false, "showInDetail": true, "filterable": true, "sortable": false, "exportable": true },
+        { "name": "notes", "label": "Notes", "type": "textarea", "required": false, "isSystem": true, "isCustom": false, "showInList": false, "showInDetail": true, "filterable": false, "sortable": false, "exportable": true }
+      ],
+      "layout": {
+        "listColumns": ["code", "title", "client_id", "service", "status_id", "deal_value", "probability", "expected_close_date", "next_followup_date"],
+        "detailSections": [
+          { "title": "Deal Details", "fields": ["title", "client_id", "service", "status_id", "deal_value", "probability", "expected_close_date", "next_followup_date", "assigned_to", "lost_reason"] },
+          { "title": "Notes", "fields": ["notes"] }
+        ]
+      }
+    },
+    "tasks": {
+      "entity": "tasks",
+      "label": "Task",
+      "pluralLabel": "Tasks",
+      "fields": [
+        { "name": "code", "label": "Task ID", "type": "text", "required": false, "readOnly": true, "isSystem": true, "isCustom": false, "showInList": true, "showInDetail": true, "filterable": false, "sortable": true, "exportable": true },
+        { "name": "title", "label": "Task Title", "type": "text", "required": true, "minLength": 1, "maxLength": 180, "isSystem": true, "isCustom": false, "showInList": true, "showInDetail": true, "filterable": true, "sortable": true, "exportable": true },
+        { "name": "due_date", "label": "Due Date", "type": "date", "required": false, "isSystem": true, "isCustom": false, "showInList": true, "showInDetail": true, "filterable": true, "sortable": true, "exportable": true },
+        { "name": "priority", "label": "Priority", "type": "select", "required": true, "options": ["High", "Medium", "Low"], "isSystem": true, "isCustom": false, "showInList": true, "showInDetail": true, "filterable": true, "sortable": true, "exportable": true },
+        { "name": "status", "label": "Status", "type": "select", "required": true, "options": ["Todo", "In Progress", "Blocked", "Done"], "isSystem": true, "isCustom": false, "showInList": true, "showInDetail": true, "filterable": true, "sortable": true, "exportable": true },
+        { "name": "client_id", "label": "Linked Client", "type": "select", "required": false, "optionsSource": "clients", "isSystem": true, "isCustom": false, "showInList": true, "showInDetail": true, "filterable": true, "sortable": false, "exportable": true },
+        { "name": "project_id", "label": "Linked Project", "type": "select", "required": false, "optionsSource": "projects", "isSystem": true, "isCustom": false, "showInList": true, "showInDetail": true, "filterable": true, "sortable": false, "exportable": true },
+        { "name": "assigned_to", "label": "Assigned User", "type": "select", "required": false, "optionsSource": "users", "isSystem": true, "isCustom": false, "showInList": true, "showInDetail": true, "filterable": true, "sortable": false, "exportable": true },
+        { "name": "description", "label": "Description", "type": "textarea", "required": false, "isSystem": true, "isCustom": false, "showInList": false, "showInDetail": true, "filterable": false, "sortable": false, "exportable": true }
+      ],
+      "layout": {
+        "listColumns": ["code", "title", "due_date", "priority", "status", "client_id", "project_id", "assigned_to"],
+        "detailSections": [
+          { "title": "Task Information", "fields": ["title", "due_date", "priority", "status", "client_id", "project_id", "assigned_to"] },
+          { "title": "Details", "fields": ["description"] }
+        ]
+      }
+    },
+    "invoices": {
+      "entity": "invoices",
+      "label": "Invoice / Quotation",
+      "pluralLabel": "Quotations & Invoices",
+      "fields": [
+        { "name": "number", "label": "Document No.", "type": "text", "required": false, "readOnly": true, "isSystem": true, "isCustom": false, "showInList": true, "showInDetail": true, "filterable": false, "sortable": true, "exportable": true },
+        { "name": "doc_type", "label": "Document Type", "type": "select", "required": true, "options": ["Quotation", "Invoice"], "isSystem": true, "isCustom": false, "showInList": true, "showInDetail": true, "filterable": true, "sortable": true, "exportable": true },
+        { "name": "client_id", "label": "Client", "type": "select", "required": true, "optionsSource": "clients", "isSystem": true, "isCustom": false, "showInList": true, "showInDetail": true, "filterable": true, "sortable": false, "exportable": true },
+        { "name": "project_id", "label": "Project", "type": "select", "required": false, "optionsSource": "projects", "isSystem": true, "isCustom": false, "showInList": true, "showInDetail": true, "filterable": true, "sortable": false, "exportable": true },
+        { "name": "status", "label": "Status", "type": "select", "required": true, "options": ["Draft", "Sent", "Accepted", "Paid", "Overdue"], "isSystem": true, "isCustom": false, "showInList": true, "showInDetail": true, "filterable": true, "sortable": true, "exportable": true },
+        { "name": "issue_date", "label": "Issue Date", "type": "date", "required": true, "isSystem": true, "isCustom": false, "showInList": true, "showInDetail": true, "filterable": true, "sortable": true, "exportable": true },
+        { "name": "due_date", "label": "Due Date", "type": "date", "required": false, "isSystem": true, "isCustom": false, "showInList": true, "showInDetail": true, "filterable": true, "sortable": true, "exportable": true },
+        { "name": "discount", "label": "Discount (₹)", "type": "currency", "required": false, "min": 0, "isSystem": true, "isCustom": false, "showInList": false, "showInDetail": true, "filterable": false, "sortable": false, "exportable": true },
+        { "name": "total", "label": "Grand Total (₹)", "type": "currency", "required": false, "readOnly": true, "isSystem": true, "isCustom": false, "showInList": true, "showInDetail": true, "filterable": false, "sortable": true, "exportable": true },
+        { "name": "notes", "label": "Terms & Notes", "type": "textarea", "required": false, "isSystem": true, "isCustom": false, "showInList": false, "showInDetail": true, "filterable": false, "sortable": false, "exportable": true }
+      ],
+      "layout": {
+        "listColumns": ["number", "doc_type", "client_id", "issue_date", "due_date", "total", "status"],
+        "detailSections": [
+          { "title": "Document Header", "fields": ["doc_type", "client_id", "project_id", "status", "issue_date", "due_date", "discount"] },
+          { "title": "Terms & Notes", "fields": ["notes"] }
+        ]
+      }
+    }
+  }
+}

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, MessageCircle, Edit, Phone, Mail, MapPin, Plus, FileText, IndianRupee } from 'lucide-react';
+import { ArrowLeft, MessageCircle, Edit, Phone, Mail, MapPin, Plus, FileText, IndianRupee, LifeBuoy } from 'lucide-react';
 import { api } from '../lib/api';
 import { formatDate, formatINR, statusColor } from '../lib/format';
 import type { Client } from '../types';
@@ -17,6 +17,8 @@ export function ClientProfilePage({ clientId, onBack, onEdit, onOpenWhatsApp, re
   const [loading, setLoading] = useState(true);
   const [noteText, setNoteText] = useState('');
   const [noteType, setNoteType] = useState('Phone Call');
+  const [ticketSubject, setTicketSubject] = useState('');
+  const [ticketPriority, setTicketPriority] = useState('Medium');
 
   const load = () => {
     setLoading(true);
@@ -38,6 +40,17 @@ export function ClientProfilePage({ clientId, onBack, onEdit, onOpenWhatsApp, re
       body: JSON.stringify({ type: noteType, text: noteText }),
     });
     setNoteText('');
+    load();
+  };
+
+  const handleAddTicket = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!ticketSubject.trim()) return;
+    await api('/api/tickets', {
+      method: 'POST',
+      body: JSON.stringify({ client_id: clientId, subject: ticketSubject.trim(), priority: ticketPriority }),
+    });
+    setTicketSubject('');
     load();
   };
 
@@ -178,6 +191,48 @@ export function ClientProfilePage({ clientId, onBack, onEdit, onOpenWhatsApp, re
                     <div className="font-medium truncate">{d.filename}</div>
                     <div className="text-[11px] text-slate-400">{d.kind}</div>
                   </a>
+                ))
+              )}
+            </div>
+          </div>
+
+          <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3">
+            <h3 className="text-sm font-semibold flex items-center gap-2">
+              <LifeBuoy className="w-4 h-4 text-amber-500" /> Tickets / Issues ({data.tickets?.length || 0})
+            </h3>
+            <form onSubmit={handleAddTicket} className="flex gap-1.5 text-xs">
+              <input
+                value={ticketSubject}
+                onChange={(e) => setTicketSubject(e.target.value)}
+                placeholder="New issue subject..."
+                className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+              />
+              <select
+                value={ticketPriority}
+                onChange={(e) => setTicketPriority(e.target.value)}
+                className="px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+              >
+                <option value="Low">Low</option>
+                <option value="Medium">Medium</option>
+                <option value="High">High</option>
+                <option value="Urgent">Urgent</option>
+              </select>
+              <button type="submit" className="px-2.5 py-1.5 rounded-lg bg-indigo-600 text-white font-semibold cursor-pointer">
+                Add
+              </button>
+            </form>
+            <div className="space-y-2 text-xs">
+              {(data.tickets || []).length === 0 ? (
+                <p className="text-slate-400">No support tickets.</p>
+              ) : (
+                data.tickets.map((t: any) => (
+                  <div key={t.id} className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-medium truncate">{t.subject}</div>
+                      <div className="text-[10px] text-slate-400">{t.code} • {t.priority}</div>
+                    </div>
+                    <span className={`px-2 py-0.5 text-[10px] rounded-full border shrink-0 ${statusColor(t.status)}`}>{t.status}</span>
+                  </div>
                 ))
               )}
             </div>
