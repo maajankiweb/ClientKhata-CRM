@@ -102,12 +102,17 @@ You can also upload `.xlsx`, `.xls`, or `.csv` files directly from **Settings â†
 
 ## About Us
 
-**ClientKhata** is built by **Maajanki Web Tech** for digital agencies, web studios, consultants, and freelancers who outgrow spreadsheets (`Excel` / `Google Sheets`) but do not want expensive per-seat SaaS subscriptions or third-party cloud lock-in.
+**ClientKhata** ([https://clientkhata-crm.vercel.app/](https://clientkhata-crm.vercel.app/)) is built by **Maajanki Web Tech** for digital agencies, web studios, consultants, and freelancers who outgrow spreadsheets (`Excel` / `Google Sheets`) but do not want expensive per-seat SaaS subscriptions or third-party cloud lock-in.
+
+- **Live / Web URL:** [https://clientkhata-crm.vercel.app/](https://clientkhata-crm.vercel.app/)
+- **Source Repository:** [https://github.com/maajankiweb/ClientKhata-CRM](https://github.com/maajankiweb/ClientKhata-CRM)
 
 Our philosophy is simple:
-- **100% Data Ownership:** Your leads, client contacts, invoices, meeting notes, and deliverables stay inside your own `data/crm.db` SQLite file on your own computer.
+- **100% Data Ownership:** Your leads, client contacts, invoices, meeting notes, and deliverables stay inside your own `data/crm.db` SQLite file on your own machine (or your own self-hosted server).
 - **Practical Daily Workflows:** Built around how agencies actually workâ€”WhatsApp click-to-chat follow-ups, Kanban lead/deal pipelines, project milestones, quotations/invoices, and support tickets in one fast workspace.
-- **Open & Extensible:** Metadata-driven entities (`metadata/entities.json`), custom fields, and local workflow rules let every team tailor ClientKhata without cloud dependencies.
+- **Open & Extensible:** Metadata-driven entities (`metadata/entities.json`), custom fields, and local workflow rules let every team tailor ClientKhata cleanly.
+
+> **Deployment Note (Vercel vs. Persistent Storage):** Currently, ClientKhata's backend (`server/index.ts`) uses Express + local SQLite (`better-sqlite3` writing to `data/crm.db` and `data/files/`). Vercel's serverless runtime has an **ephemeral filesystem** (no persistent local SQLite disk) and requires serverless `/api` functions + an external database (such as Turso/libSQL or Postgres) for cloud persistence. To use ClientKhata from mobile right now without losing data, either run it on a persistent Node host (VPS / Railway / Render with persistent disk), expose your local instance via Tailscale/Cloudflare Tunnel, or add a remote database adapter for Vercel.
 
 ---
 
