@@ -100,6 +100,17 @@ You can also upload `.xlsx`, `.xls`, or `.csv` files directly from **Settings â†
 
 ---
 
+## About Us
+
+**ClientKhata** is built by **Maajanki Web Tech** for digital agencies, web studios, consultants, and freelancers who outgrow spreadsheets (`Excel` / `Google Sheets`) but do not want expensive per-seat SaaS subscriptions or third-party cloud lock-in.
+
+Our philosophy is simple:
+- **100% Data Ownership:** Your leads, client contacts, invoices, meeting notes, and deliverables stay inside your own `data/crm.db` SQLite file on your own computer.
+- **Practical Daily Workflows:** Built around how agencies actually workâ€”WhatsApp click-to-chat follow-ups, Kanban lead/deal pipelines, project milestones, quotations/invoices, and support tickets in one fast workspace.
+- **Open & Extensible:** Metadata-driven entities (`metadata/entities.json`), custom fields, and local workflow rules let every team tailor ClientKhata without cloud dependencies.
+
+---
+
 ## Contributing, License & FAQ
 
 ### Contributing
