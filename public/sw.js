@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'v2.1.0';
+const CACHE_VERSION = 'v2.2.1';
 const SHELL_CACHE = `clientkhata-shell-${CACHE_VERSION}`;
 
 const APP_SHELL_ASSETS = [

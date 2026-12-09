@@ -186,6 +186,10 @@ async function migrateInvoicesUniquePerOrganizationIfNeeded() {
 
   await db.pragma('foreign_keys = OFF');
   await db.transaction(async (tx) => {
+    // Preserve invoice_items in memory in case remote Turso keeps foreign_keys=ON during DROP TABLE invoices
+    const savedItems = await tx.all<any>(
+      'SELECT id, invoice_id, service_id, name, description, quantity, unit_price, tax_pct, line_total FROM invoice_items'
+    );
     await tx.exec(`
       DROP TRIGGER IF EXISTS trg_invoices_updated;
       CREATE TABLE invoices_new (
@@ -228,11 +232,31 @@ async function migrateInvoicesUniquePerOrganizationIfNeeded() {
         UPDATE invoices SET updated_at = datetime('now') WHERE id = NEW.id;
       END;
     `);
+    for (const item of savedItems) {
+      await tx.run(
+        `INSERT OR IGNORE INTO invoice_items (id, invoice_id, service_id, name, description, quantity, unit_price, tax_pct, line_total)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        item.id,
+        item.invoice_id,
+        item.service_id,
+        item.name,
+        item.description,
+        item.quantity,
+        item.unit_price,
+        item.tax_pct,
+        item.line_total
+      );
+    }
   });
   await db.pragma('foreign_keys = ON');
 }
 
 async function migrateTriggersForOrganizationId() {
+  const existing = await db.get<{ sql?: string }>(
+    "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'trg_meeting_followup'"
+  );
+  if (existing?.sql && existing.sql.includes('NEW.organization_id')) return;
+
   await db.exec(`
     DROP TRIGGER IF EXISTS trg_project_completed;
     CREATE TRIGGER IF NOT EXISTS trg_project_completed AFTER UPDATE OF status ON projects
@@ -382,12 +406,45 @@ export async function runMigrations() {
     await db.pragma('foreign_keys = ON');
   }
 
+  // If a single organization exists and any legacy/orphaned rows have organization_id IS NULL,
+  // attach them so redeployments never hide existing Excel-imported or manually added records.
+  const orgRows = await db.all<{ id: number }>('SELECT id FROM organizations ORDER BY id ASC LIMIT 2');
+  if (orgRows.length === 1) {
+    const soleOrgId = orgRows[0].id;
+    const backfillTables = [
+      'clients',
+      'projects',
+      'payments',
+      'followups',
+      'meetings',
+      'activities',
+      'documents',
+      'message_log',
+      'deals',
+      'tasks',
+      'services',
+      'invoices',
+      'saved_reports',
+      'workflow_notifications',
+      'tickets',
+      'email_log',
+    ];
+    for (const tbl of backfillTables) {
+      await db.run(`UPDATE ${tbl} SET organization_id = ? WHERE organization_id IS NULL`, soleOrgId);
+    }
+  }
+
   // Per-organization duplicate WhatsApp prevention
-  await db.exec(`
-    DROP INDEX IF EXISTS ux_clients_whatsapp;
-    DROP INDEX IF EXISTS ux_clients_agency_whatsapp;
-    CREATE UNIQUE INDEX IF NOT EXISTS ux_clients_org_whatsapp
-      ON clients(COALESCE(organization_id, 0), whatsapp)
-      WHERE whatsapp IS NOT NULL AND archived = 0;
-  `);
+  const orgWaIdx = await db.get<{ name?: string }>(
+    "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'ux_clients_org_whatsapp'"
+  );
+  if (!orgWaIdx?.name) {
+    await db.exec(`
+      DROP INDEX IF EXISTS ux_clients_whatsapp;
+      DROP INDEX IF EXISTS ux_clients_agency_whatsapp;
+      CREATE UNIQUE INDEX IF NOT EXISTS ux_clients_org_whatsapp
+        ON clients(COALESCE(organization_id, 0), whatsapp)
+        WHERE whatsapp IS NOT NULL AND archived = 0;
+    `);
+  }
 }
