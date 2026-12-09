@@ -1,0 +1,74 @@
+{
+  "name": "clientkhata-open-source-crm",
+  "version": "1.0.0",
+  "description": "Free open-source, local-first CRM for agencies and freelancers. Manage clients, leads, follow-ups, projects and payments with WhatsApp click-to-chat. Self-hosted, SQLite, no cloud.",
+  "keywords": [
+    "crm",
+    "open-source-crm",
+    "self-hosted",
+    "local-first",
+    "sqlite",
+    "agency-crm",
+    "client-management",
+    "lead-management",
+    "follow-up",
+    "project-management",
+    "freelancer-crm",
+    "small-business",
+    "whatsapp",
+    "nodejs",
+    "react",
+    "dashboard",
+    "invoice-tracking",
+    "payment-tracking"
+  ],
+  "license": "MIT",
+  "author": "Maajanki Web Tech",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/maajankiweb/ClientKhata-CRM.git"
+  },
+  "homepage": "https://github.com/maajankiweb/ClientKhata-CRM#readme",
+  "bugs": {
+    "url": "https://github.com/maajankiweb/ClientKhata-CRM/issues"
+  },
+  "private": false,
+  "type": "module",
+  "scripts": {
+    "dev": "concurrently \"npm:dev:server\" \"npm:dev:client\"",
+    "dev:server": "tsx watch server/index.ts",
+    "dev:client": "vite",
+    "build": "vite build",
+    "start": "tsx server/index.ts",
+    "seed": "tsx server/seed.ts",
+    "import:local": "tsx server/importLocal.ts",
+    "typecheck": "tsc --noEmit",
+    "hooks:install": "git config core.hooksPath .githooks"
+  },
+  "dependencies": {
+    "@types/better-sqlite3": "^9.6.0",
+    "better-sqlite3": "^13.2.0",
+    "cors": "^2.8.5",
+    "dotenv": "^18.0.10",
+    "express": "^5.1.0",
+    "lucide-react": "^0.511.0",
+    "multer": "^2.0.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "xlsx": "^0.18.5"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.7",
+    "@types/cors": "^2.8.17",
+    "@types/express": "^5.0.1",
+    "@types/multer": "^1.4.12",
+    "@types/react": "^19.1.2",
+    "@types/react-dom": "^19.1.2",
+    "@vitejs/plugin-react": "^4.4.1",
+    "concurrently": "^9.1.2",
+    "tailwindcss": "^4.1.7",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5"
+  }
+}

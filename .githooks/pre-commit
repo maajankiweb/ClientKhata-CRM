@@ -1,0 +1,11 @@
+#!/bin/sh
+# Pre-commit hook: block accidental commits of local databases, spreadsheets, or secrets.
+
+FORBIDDEN=$(git diff --cached --name-only | grep -E '^(data/|backups/|uploads/|\.env(\.|$))|\.(db|db-wal|db-shm|sqlite|sqlite3|xlsx|xls|csv)$' | grep -v '^\.env\.example$' || true)
+
+if [ -n "$FORBIDDEN" ]; then
+  echo "ERROR: Commit blocked by ClientKhata privacy pre-commit hook."
+  echo "The following files must NEVER be committed to GitHub:"
+  echo "$FORBIDDEN"
+  exit 1
+fi
