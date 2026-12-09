@@ -1,13 +1,14 @@
 import { Router } from 'express';
 import { db } from '../db.js';
-import { requireAuth, requireRole } from '../auth.js';
+import { requireAuth, requireRole, type AuthRequest } from '../auth.js';
 
 const router = Router();
 
-router.get('/', requireAuth, async (req, res) => {
+router.get('/', requireAuth, async (req: AuthRequest, res) => {
+  const agencyId = req.user!.agency_id;
   const { activeOnly = '', category = '', search = '' } = req.query as Record<string, string>;
-  const where: string[] = ['1=1'];
-  const params: any[] = [];
+  const where: string[] = ['agency_id = ?'];
+  const params: any[] = [agencyId];
 
   if (activeOnly === '1') where.push('is_active = 1');
   if (category) {
@@ -24,7 +25,7 @@ router.get('/', requireAuth, async (req, res) => {
   res.json({ services });
 });
 
-router.post('/', requireAuth, requireRole('member'), async (req, res) => {
+router.post('/', requireAuth, requireRole('member'), async (req: AuthRequest, res) => {
   const b = req.body || {};
   if (!b.name || !String(b.name).trim()) {
     res.status(400).json({ error: 'Service name is required' });
@@ -32,7 +33,8 @@ router.post('/', requireAuth, requireRole('member'), async (req, res) => {
   }
 
   const result = await db.run(
-    'INSERT INTO services (name, description, default_price, tax_pct, category, is_active) VALUES (?, ?, ?, ?, ?, ?)',
+    'INSERT INTO services (agency_id, name, description, default_price, tax_pct, category, is_active) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    req.user!.agency_id,
     String(b.name).trim(),
     b.description || null,
     Math.max(0, Math.round(Number(b.default_price || 0))),
@@ -45,9 +47,10 @@ router.post('/', requireAuth, requireRole('member'), async (req, res) => {
   res.status(201).json({ service });
 });
 
-router.patch('/:id', requireAuth, requireRole('member'), async (req, res) => {
+router.patch('/:id', requireAuth, requireRole('member'), async (req: AuthRequest, res) => {
   const id = String(req.params.id);
-  const existing = await db.get<any>('SELECT * FROM services WHERE id = ?', id);
+  const agencyId = req.user!.agency_id;
+  const existing = await db.get<any>('SELECT * FROM services WHERE id = ? AND agency_id = ?', id, agencyId);
   if (!existing) {
     res.status(404).json({ error: 'Service not found' });
     return;
@@ -55,21 +58,22 @@ router.patch('/:id', requireAuth, requireRole('member'), async (req, res) => {
 
   const b = req.body || {};
   await db.run(
-    'UPDATE services SET name = ?, description = ?, default_price = ?, tax_pct = ?, category = ?, is_active = ? WHERE id = ?',
+    'UPDATE services SET name = ?, description = ?, default_price = ?, tax_pct = ?, category = ?, is_active = ? WHERE id = ? AND agency_id = ?',
     b.name !== undefined ? String(b.name).trim() : existing.name,
     b.description !== undefined ? b.description || null : existing.description,
     b.default_price !== undefined ? Math.max(0, Math.round(Number(b.default_price || 0))) : existing.default_price,
     b.tax_pct !== undefined ? Math.min(100, Math.max(0, Number(b.tax_pct))) : existing.tax_pct,
     b.category !== undefined ? String(b.category).trim() || 'General' : existing.category,
     b.is_active !== undefined ? (b.is_active ? 1 : 0) : existing.is_active,
-    id
+    id,
+    agencyId
   );
 
   res.json({ ok: true });
 });
 
-router.delete('/:id', requireAuth, requireRole('manager'), async (req, res) => {
-  await db.run('DELETE FROM services WHERE id = ?', String(req.params.id));
+router.delete('/:id', requireAuth, requireRole('manager'), async (req: AuthRequest, res) => {
+  await db.run('DELETE FROM services WHERE id = ? AND agency_id = ?', String(req.params.id), req.user!.agency_id);
   res.json({ ok: true });
 });
 

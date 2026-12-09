@@ -1,16 +1,19 @@
 import { Router } from 'express';
 import { db } from '../db.js';
-import { requireAuth, requireRole } from '../auth.js';
+import { requireAuth, requireRole, type AuthRequest } from '../auth.js';
 import { evaluateTimeWorkflows } from '../workflows.js';
 
 const router = Router();
 
-router.get('/', requireAuth, async (_req, res) => {
-  const rules = await db.all('SELECT * FROM workflow_rules ORDER BY is_default DESC, id ASC');
+router.get('/', requireAuth, async (req: AuthRequest, res) => {
+  const rules = await db.all(
+    'SELECT * FROM workflow_rules WHERE agency_id = ? ORDER BY is_default DESC, id ASC',
+    req.user!.agency_id
+  );
   res.json({ rules });
 });
 
-router.post('/', requireAuth, requireRole('admin'), async (req, res) => {
+router.post('/', requireAuth, requireRole('admin'), async (req: AuthRequest, res) => {
   const b = req.body || {};
   if (!b.name || !String(b.name).trim() || !b.trigger_type || !b.action_type) {
     res.status(400).json({ error: 'Rule name, trigger_type, and action_type are required' });
@@ -19,7 +22,8 @@ router.post('/', requireAuth, requireRole('admin'), async (req, res) => {
 
   try {
     const result = await db.run(
-      'INSERT INTO workflow_rules (name, trigger_type, trigger_config, action_type, action_config, is_enabled, is_default) VALUES (?, ?, ?, ?, ?, ?, 0)',
+      'INSERT INTO workflow_rules (agency_id, name, trigger_type, trigger_config, action_type, action_config, is_enabled, is_default) VALUES (?, ?, ?, ?, ?, ?, ?, 0)',
+      req.user!.agency_id,
       String(b.name).trim(),
       b.trigger_type,
       typeof b.trigger_config === 'string' ? b.trigger_config : JSON.stringify(b.trigger_config || {}),
@@ -34,9 +38,13 @@ router.post('/', requireAuth, requireRole('admin'), async (req, res) => {
   }
 });
 
-router.patch('/:id', requireAuth, requireRole('admin'), async (req, res) => {
+router.patch('/:id', requireAuth, requireRole('admin'), async (req: AuthRequest, res) => {
   const id = String(req.params.id);
-  const existing = await db.get<any>('SELECT * FROM workflow_rules WHERE id = ?', id);
+  const existing = await db.get<any>(
+    'SELECT * FROM workflow_rules WHERE id = ? AND agency_id = ?',
+    id,
+    req.user!.agency_id
+  );
   if (!existing) {
     res.status(404).json({ error: 'Workflow rule not found' });
     return;
@@ -46,7 +54,7 @@ router.patch('/:id', requireAuth, requireRole('admin'), async (req, res) => {
   await db.run(
     `UPDATE workflow_rules SET
       name = ?, trigger_type = ?, trigger_config = ?, action_type = ?, action_config = ?, is_enabled = ?
-     WHERE id = ?`,
+     WHERE id = ? AND agency_id = ?`,
     b.name !== undefined ? String(b.name).trim() : existing.name,
     b.trigger_type ?? existing.trigger_type,
     b.trigger_config !== undefined
@@ -61,19 +69,20 @@ router.patch('/:id', requireAuth, requireRole('admin'), async (req, res) => {
         : JSON.stringify(b.action_config)
       : existing.action_config,
     b.is_enabled !== undefined ? (b.is_enabled ? 1 : 0) : existing.is_enabled,
-    id
+    id,
+    req.user!.agency_id
   );
 
   res.json({ ok: true });
 });
 
-router.post('/evaluate', requireAuth, requireRole('member'), async (_req, res) => {
-  const triggered = await evaluateTimeWorkflows();
+router.post('/evaluate', requireAuth, requireRole('member'), async (req: AuthRequest, res) => {
+  const triggered = await evaluateTimeWorkflows(req.user!.agency_id);
   res.json({ ok: true, triggered });
 });
 
-router.delete('/:id', requireAuth, requireRole('admin'), async (req, res) => {
-  await db.run('DELETE FROM workflow_rules WHERE id = ?', String(req.params.id));
+router.delete('/:id', requireAuth, requireRole('admin'), async (req: AuthRequest, res) => {
+  await db.run('DELETE FROM workflow_rules WHERE id = ? AND agency_id = ?', String(req.params.id), req.user!.agency_id);
   res.json({ ok: true });
 });
 

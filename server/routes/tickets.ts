@@ -4,11 +4,11 @@ import { requireAuth, requireRole, type AuthRequest } from '../auth.js';
 
 const router = Router();
 
-router.get('/', requireAuth, async (req, res) => {
+router.get('/', requireAuth, async (req: AuthRequest, res) => {
   const { client_id = '', status = '', priority = '', assigned_to = '', search = '' } =
     req.query as Record<string, string>;
-  const where: string[] = ['1=1'];
-  const params: any[] = [];
+  const where: string[] = ['t.agency_id = ?'];
+  const params: any[] = [req.user!.agency_id];
 
   if (client_id) {
     where.push('t.client_id = ?');
@@ -50,8 +50,15 @@ router.get('/', requireAuth, async (req, res) => {
 
 router.post('/', requireAuth, requireRole('member'), async (req: AuthRequest, res) => {
   const b = req.body || {};
+  const agencyId = req.user!.agency_id;
   if (!b.client_id || !b.subject || !String(b.subject).trim()) {
     res.status(400).json({ error: 'Client and Subject are required' });
+    return;
+  }
+
+  const client = await db.get('SELECT id FROM clients WHERE id = ? AND agency_id = ?', Number(b.client_id), agencyId);
+  if (!client) {
+    res.status(404).json({ error: 'Client not found' });
     return;
   }
 
@@ -60,8 +67,9 @@ router.post('/', requireAuth, requireRole('member'), async (req: AuthRequest, re
     b.resolved_date || (status === 'Resolved' || status === 'Closed' ? new Date().toISOString().slice(0, 10) : null);
 
   const result = await db.run(
-    `INSERT INTO tickets (client_id, subject, description, priority, status, assigned_to, resolved_date)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO tickets (agency_id, client_id, subject, description, priority, status, assigned_to, resolved_date)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    agencyId,
     Number(b.client_id),
     String(b.subject).trim(),
     b.description || null,
@@ -74,7 +82,8 @@ router.post('/', requireAuth, requireRole('member'), async (req: AuthRequest, re
   const ticket = await db.get<any>('SELECT * FROM tickets WHERE id = ?', result.lastInsertRowid);
 
   await db.run(
-    'INSERT INTO activities (client_id, type, text, created_by) VALUES (?, ?, ?, ?)',
+    'INSERT INTO activities (agency_id, client_id, type, text, created_by) VALUES (?, ?, ?, ?, ?)',
+    agencyId,
     Number(b.client_id),
     'Note',
     `Ticket ${ticket.code} opened (${b.priority || 'Medium'}): ${String(b.subject).trim()}`,
@@ -86,7 +95,8 @@ router.post('/', requireAuth, requireRole('member'), async (req: AuthRequest, re
 
 router.patch('/:id', requireAuth, requireRole('member'), async (req: AuthRequest, res) => {
   const id = String(req.params.id);
-  const existing = await db.get<any>('SELECT * FROM tickets WHERE id = ?', id);
+  const agencyId = req.user!.agency_id;
+  const existing = await db.get<any>('SELECT * FROM tickets WHERE id = ? AND agency_id = ?', id, agencyId);
   if (!existing) {
     res.status(404).json({ error: 'Ticket not found' });
     return;
@@ -104,19 +114,21 @@ router.patch('/:id', requireAuth, requireRole('member'), async (req: AuthRequest
   await db.run(
     `UPDATE tickets SET
       subject = ?, description = ?, priority = ?, status = ?, assigned_to = ?, resolved_date = ?
-     WHERE id = ?`,
+     WHERE id = ? AND agency_id = ?`,
     b.subject !== undefined ? String(b.subject).trim() : existing.subject,
     b.description !== undefined ? b.description || null : existing.description,
     b.priority ?? existing.priority,
     nextStatus,
     b.assigned_to !== undefined ? (b.assigned_to ? Number(b.assigned_to) : null) : existing.assigned_to,
     resolvedDate,
-    id
+    id,
+    agencyId
   );
 
   if (nextStatus !== existing.status) {
     await db.run(
-      'INSERT INTO activities (client_id, type, text, created_by) VALUES (?, ?, ?, ?)',
+      'INSERT INTO activities (agency_id, client_id, type, text, created_by) VALUES (?, ?, ?, ?, ?)',
+      agencyId,
       existing.client_id,
       'Status Changed',
       `Ticket ${existing.code} marked ${nextStatus}`,
@@ -127,8 +139,8 @@ router.patch('/:id', requireAuth, requireRole('member'), async (req: AuthRequest
   res.json({ ok: true });
 });
 
-router.delete('/:id', requireAuth, requireRole('member'), async (req, res) => {
-  await db.run('DELETE FROM tickets WHERE id = ?', String(req.params.id));
+router.delete('/:id', requireAuth, requireRole('member'), async (req: AuthRequest, res) => {
+  await db.run('DELETE FROM tickets WHERE id = ? AND agency_id = ?', String(req.params.id), req.user!.agency_id);
   res.json({ ok: true });
 });
 

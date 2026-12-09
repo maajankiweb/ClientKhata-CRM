@@ -1,32 +1,33 @@
 import { Router } from 'express';
 import { db } from '../db.js';
-import { requireAuth } from '../auth.js';
+import { requireAuth, type AuthRequest } from '../auth.js';
 
 const router = Router();
 
-router.get('/', requireAuth, async (req, res) => {
+router.get('/', requireAuth, async (req: AuthRequest, res) => {
+  const agencyId = req.user!.agency_id;
   const { start = '', end = '' } = req.query as Record<string, string>;
 
-  const fuWhere = ['c.archived = 0'];
-  const fuParams: any[] = [];
+  const fuWhere = ['c.agency_id = ?', 'c.archived = 0'];
+  const fuParams: any[] = [agencyId];
   if (start && end) {
     fuWhere.push('f.due_date BETWEEN ? AND ?');
     fuParams.push(start, end);
   }
-  const mtWhere = ['1=1'];
-  const mtParams: any[] = [];
+  const mtWhere = ['m.agency_id = ?'];
+  const mtParams: any[] = [agencyId];
   if (start && end) {
     mtWhere.push('m.meeting_date BETWEEN ? AND ?');
     mtParams.push(start, end);
   }
-  const prWhere = ["p.deadline IS NOT NULL AND p.deadline <> ''"];
-  const prParams: any[] = [];
+  const prWhere = ['p.agency_id = ?', "p.deadline IS NOT NULL AND p.deadline <> ''"];
+  const prParams: any[] = [agencyId];
   if (start && end) {
     prWhere.push('p.deadline BETWEEN ? AND ?');
     prParams.push(start, end);
   }
-  const tkWhere = ["t.due_date IS NOT NULL AND t.due_date <> ''"];
-  const tkParams: any[] = [];
+  const tkWhere = ['t.agency_id = ?', "t.due_date IS NOT NULL AND t.due_date <> ''"];
+  const tkParams: any[] = [agencyId];
   if (start && end) {
     tkWhere.push('t.due_date BETWEEN ? AND ?');
     tkParams.push(start, end);

@@ -4,10 +4,10 @@ import { requireAuth, requireRole, type AuthRequest } from '../auth.js';
 
 const router = Router();
 
-router.get('/', requireAuth, async (req, res) => {
+router.get('/', requireAuth, async (req: AuthRequest, res) => {
   const { status = '', clientId = '', search = '', completedOnly = '' } = req.query as Record<string, string>;
-  const where: string[] = ['1=1'];
-  const params: any[] = [];
+  const where: string[] = ['p.agency_id = ?'];
+  const params: any[] = [req.user!.agency_id];
 
   if (completedOnly === '1') {
     where.push("p.status = 'Completed'");
@@ -41,16 +41,24 @@ router.get('/', requireAuth, async (req, res) => {
 
 router.post('/', requireAuth, requireRole('member'), async (req: AuthRequest, res) => {
   const b = req.body || {};
+  const agencyId = req.user!.agency_id;
   if (!b.name || !b.client_id) {
     res.status(400).json({ error: 'Project name and client_id are required' });
     return;
   }
 
+  const client = await db.get('SELECT id FROM clients WHERE id = ? AND agency_id = ?', Number(b.client_id), agencyId);
+  if (!client) {
+    res.status(404).json({ error: 'Client not found in your agency' });
+    return;
+  }
+
   const result = await db.run(
     `INSERT INTO projects (
-      client_id, name, description, status, progress, start_date, deadline,
+      agency_id, client_id, name, description, status, progress, start_date, deadline,
       budget, payment_due_date, assigned_to, deliverables, internal_notes, client_feedback, custom_data
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    agencyId,
     Number(b.client_id),
     b.name,
     b.description || null,
@@ -69,7 +77,8 @@ router.post('/', requireAuth, requireRole('member'), async (req: AuthRequest, re
 
   const projectId = result.lastInsertRowid;
   await db.run(
-    'INSERT INTO activities (client_id, project_id, type, text, created_by) VALUES (?, ?, ?, ?, ?)',
+    'INSERT INTO activities (agency_id, client_id, project_id, type, text, created_by) VALUES (?, ?, ?, ?, ?, ?)',
+    agencyId,
     Number(b.client_id),
     projectId,
     'Project Started',
@@ -80,9 +89,10 @@ router.post('/', requireAuth, requireRole('member'), async (req: AuthRequest, re
   res.status(201).json({ id: projectId });
 });
 
-router.patch('/:id', requireAuth, requireRole('member'), async (req, res) => {
+router.patch('/:id', requireAuth, requireRole('member'), async (req: AuthRequest, res) => {
   const id = String(req.params.id);
-  const existing = await db.get<any>('SELECT * FROM projects WHERE id = ?', id);
+  const agencyId = req.user!.agency_id;
+  const existing = await db.get<any>('SELECT * FROM projects WHERE id = ? AND agency_id = ?', id, agencyId);
   if (!existing) {
     res.status(404).json({ error: 'Project not found' });
     return;
@@ -99,7 +109,7 @@ router.patch('/:id', requireAuth, requireRole('member'), async (req, res) => {
     `UPDATE projects SET
       name = ?, description = ?, status = ?, progress = ?, start_date = ?, deadline = ?,
       budget = ?, payment_due_date = ?, deliverables = ?, internal_notes = ?, client_feedback = ?, custom_data = ?
-     WHERE id = ?`,
+     WHERE id = ? AND agency_id = ?`,
     b.name ?? existing.name,
     b.description !== undefined ? b.description : existing.description,
     b.status ?? existing.status,
@@ -112,15 +122,16 @@ router.patch('/:id', requireAuth, requireRole('member'), async (req, res) => {
     b.internal_notes !== undefined ? b.internal_notes : existing.internal_notes,
     b.client_feedback !== undefined ? b.client_feedback : existing.client_feedback,
     customDataJson,
-    id
+    id,
+    agencyId
   );
 
   res.json({ ok: true });
 });
 
-router.delete('/:id', requireAuth, requireRole('manager'), async (req, res) => {
+router.delete('/:id', requireAuth, requireRole('manager'), async (req: AuthRequest, res) => {
   try {
-    await db.run('DELETE FROM projects WHERE id = ?', String(req.params.id));
+    await db.run('DELETE FROM projects WHERE id = ? AND agency_id = ?', String(req.params.id), req.user!.agency_id);
     res.json({ ok: true });
   } catch {
     res.status(409).json({ error: 'Cannot delete project with recorded payments.' });

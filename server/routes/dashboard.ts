@@ -5,11 +5,21 @@ import { requireAuth, type AuthRequest } from '../auth.js';
 const router = Router();
 
 router.get('/overview', requireAuth, async (req: AuthRequest, res) => {
-  const dash = (await db.get<any>('SELECT * FROM v_dashboard')) || {};
+  const agencyId = req.user!.agency_id;
+  const userId = req.user!.id;
   const monthPrefix = new Date().toISOString().slice(0, 7);
-  const userId = req.user?.id || 0;
 
   const [
+    totalClientsRow,
+    activeClientsRow,
+    newLeadsRow,
+    completedProjectsRow,
+    pendingProjectsRow,
+    followupsTodayRow,
+    overdueFollowupsRow,
+    totalRevenueRow,
+    pendingPaymentsRow,
+    conversionRow,
     monthlyRevenueRow,
     potentialClientsRow,
     newClientsRow,
@@ -28,73 +38,140 @@ router.get('/overview', requireAuth, async (req: AuthRequest, res) => {
     overdueTasksCountRow,
     pipelineValueRow,
   ] = await Promise.all([
-    db.get<any>('SELECT COALESCE(SUM(amount), 0) as s FROM payments WHERE paid_on LIKE ?', `${monthPrefix}%`),
+    db.get<any>('SELECT COUNT(*) AS c FROM clients WHERE agency_id = ? AND archived = 0', agencyId),
     db.get<any>(
-      `SELECT COUNT(*) as c FROM clients c JOIN statuses s ON s.id = c.status_id
-       WHERE c.archived = 0 AND s.name IN ('Interested','Follow-up Required','Meeting Scheduled','Personally Contacted','Proposal Sent')`
+      "SELECT COUNT(*) AS c FROM clients c JOIN statuses s ON s.id = c.status_id WHERE c.agency_id = ? AND c.archived = 0 AND s.name = 'Active Client'",
+      agencyId
     ),
-    db.get<any>("SELECT COUNT(*) as c FROM clients WHERE archived = 0 AND strftime('%Y-%m', created_at) = ?", monthPrefix),
-    db.get<any>("SELECT COUNT(*) as c FROM documents WHERE kind = 'Report'"),
-    db.all('SELECT status as label, COUNT(*) as value FROM projects GROUP BY status'),
-    db.all('SELECT s.name as label, COUNT(*) as value FROM clients c JOIN statuses s ON s.id = c.status_id WHERE c.archived = 0 GROUP BY s.id'),
-    db.all('SELECT month, revenue FROM v_monthly_revenue LIMIT 12'),
-    db.all("SELECT strftime('%Y-%m', created_at) as month, COUNT(*) as count FROM clients WHERE archived = 0 GROUP BY month ORDER BY month ASC LIMIT 12"),
+    db.get<any>(
+      "SELECT COUNT(*) AS c FROM clients c JOIN statuses s ON s.id = c.status_id WHERE c.agency_id = ? AND c.archived = 0 AND s.name = 'New Lead'",
+      agencyId
+    ),
+    db.get<any>("SELECT COUNT(*) AS c FROM projects WHERE agency_id = ? AND status = 'Completed'", agencyId),
+    db.get<any>("SELECT COUNT(*) AS c FROM projects WHERE agency_id = ? AND status NOT IN ('Completed','Cancelled')", agencyId),
+    db.get<any>(
+      "SELECT COUNT(*) AS c FROM v_followups vf JOIN clients c ON c.id = vf.client_id WHERE c.agency_id = ? AND vf.bucket = 'today'",
+      agencyId
+    ),
+    db.get<any>(
+      "SELECT COUNT(*) AS c FROM v_followups vf JOIN clients c ON c.id = vf.client_id WHERE c.agency_id = ? AND vf.bucket = 'overdue'",
+      agencyId
+    ),
+    db.get<any>(
+      'SELECT COALESCE(SUM(pay.amount), 0) AS s FROM payments pay JOIN projects p ON p.id = pay.project_id WHERE p.agency_id = ?',
+      agencyId
+    ),
+    db.get<any>(
+      "SELECT COALESCE(SUM(pf.due), 0) AS s FROM v_project_finance pf JOIN projects p ON p.id = pf.project_id WHERE p.agency_id = ? AND pf.status <> 'Cancelled' AND pf.due > 0",
+      agencyId
+    ),
+    db.get<any>(
+      `SELECT ROUND(100.0 * SUM(CASE WHEN s.name IN ('Active Client','Completed Client') THEN 1 ELSE 0 END) / NULLIF(COUNT(*), 0), 1) AS pct
+       FROM clients c JOIN statuses s ON s.id = c.status_id WHERE c.agency_id = ? AND c.archived = 0`,
+      agencyId
+    ),
+    db.get<any>(
+      'SELECT COALESCE(SUM(pay.amount), 0) AS s FROM payments pay JOIN projects p ON p.id = pay.project_id WHERE p.agency_id = ? AND pay.paid_on LIKE ?',
+      agencyId,
+      `${monthPrefix}%`
+    ),
+    db.get<any>(
+      `SELECT COUNT(*) AS c FROM clients c JOIN statuses s ON s.id = c.status_id
+       WHERE c.agency_id = ? AND c.archived = 0 AND s.name IN ('Interested','Follow-up Required','Meeting Scheduled','Personally Contacted','Proposal Sent')`,
+      agencyId
+    ),
+    db.get<any>(
+      "SELECT COUNT(*) AS c FROM clients WHERE agency_id = ? AND archived = 0 AND strftime('%Y-%m', created_at) = ?",
+      agencyId,
+      monthPrefix
+    ),
+    db.get<any>("SELECT COUNT(*) AS c FROM documents WHERE agency_id = ? AND kind = 'Report'", agencyId),
+    db.all('SELECT status AS label, COUNT(*) AS value FROM projects WHERE agency_id = ? GROUP BY status', agencyId),
+    db.all(
+      'SELECT s.name AS label, COUNT(*) AS value FROM clients c JOIN statuses s ON s.id = c.status_id WHERE c.agency_id = ? AND c.archived = 0 GROUP BY s.id',
+      agencyId
+    ),
+    db.all(
+      `SELECT strftime('%Y-%m', pay.paid_on) AS month, SUM(pay.amount) AS revenue
+       FROM payments pay JOIN projects p ON p.id = pay.project_id
+       WHERE p.agency_id = ? AND pay.paid_on IS NOT NULL GROUP BY month ORDER BY month LIMIT 12`,
+      agencyId
+    ),
+    db.all(
+      "SELECT strftime('%Y-%m', created_at) AS month, COUNT(*) AS count FROM clients WHERE agency_id = ? AND archived = 0 GROUP BY month ORDER BY month ASC LIMIT 12",
+      agencyId
+    ),
     db.all(
       `SELECT a.*, c.name AS client_name, c.code AS client_code
        FROM activities a JOIN clients c ON c.id = a.client_id
-       ORDER BY a.id DESC LIMIT 10`
+       WHERE a.agency_id = ? ORDER BY a.id DESC LIMIT 10`,
+      agencyId
     ),
     db.all(
       `SELECT vf.*, c.business_name
        FROM v_followups vf JOIN clients c ON c.id = vf.client_id
-       WHERE vf.status = 'pending' ORDER BY vf.due_date ASC LIMIT 8`
+       WHERE c.agency_id = ? AND vf.status = 'pending' ORDER BY vf.due_date ASC LIMIT 8`,
+      agencyId
     ),
     db.all(
       `SELECT c.*, s.name AS status_name
        FROM clients c JOIN statuses s ON s.id = c.status_id
-       WHERE c.archived = 0 ORDER BY c.id DESC LIMIT 6`
+       WHERE c.agency_id = ? AND c.archived = 0 ORDER BY c.id DESC LIMIT 6`,
+      agencyId
     ),
     db.all(
       `SELECT p.*, c.name AS client_name, c.business_name
        FROM projects p JOIN clients c ON c.id = p.client_id
-       WHERE p.status = 'Completed' ORDER BY p.completed_date DESC, p.id DESC LIMIT 5`
+       WHERE p.agency_id = ? AND p.status = 'Completed' ORDER BY p.completed_date DESC, p.id DESC LIMIT 5`,
+      agencyId
     ),
     db.all(
       `SELECT t.*, c.name AS client_name, p.name AS project_name,
               CASE WHEN t.status <> 'Done' AND t.due_date IS NOT NULL AND t.due_date < date('now') THEN 1 ELSE 0 END AS is_overdue
        FROM tasks t LEFT JOIN clients c ON c.id = t.client_id LEFT JOIN projects p ON p.id = t.project_id
-       WHERE t.assigned_to = ? AND t.status <> 'Done'
+       WHERE t.agency_id = ? AND t.assigned_to = ? AND t.status <> 'Done'
        ORDER BY CASE WHEN t.due_date IS NULL THEN 1 ELSE 0 END ASC, t.due_date ASC, t.id DESC LIMIT 8`,
+      agencyId,
       userId
     ),
     db.all(
       `SELECT t.*, c.name AS client_name, p.name AS project_name, u.name AS assigned_name
        FROM tasks t LEFT JOIN clients c ON c.id = t.client_id LEFT JOIN projects p ON p.id = t.project_id LEFT JOIN users u ON u.id = t.assigned_to
-       WHERE t.status <> 'Done' AND t.due_date IS NOT NULL AND t.due_date < date('now')
-       ORDER BY t.due_date ASC LIMIT 8`
+       WHERE t.agency_id = ? AND t.status <> 'Done' AND t.due_date IS NOT NULL AND t.due_date < date('now')
+       ORDER BY t.due_date ASC LIMIT 8`,
+      agencyId
     ),
-    db.get<any>("SELECT COUNT(*) as c FROM tasks WHERE assigned_to = ? AND status <> 'Done'", userId),
-    db.get<any>("SELECT COUNT(*) as c FROM tasks WHERE status <> 'Done' AND due_date IS NOT NULL AND due_date < date('now')"),
     db.get<any>(
-      `SELECT COALESCE(SUM(c.deal_value), 0) + COALESCE((SELECT SUM(d.deal_value) FROM deals d JOIN statuses sd ON sd.id = d.status_id WHERE sd.is_closed = 0), 0) AS v
-       FROM clients c JOIN statuses s ON s.id = c.status_id WHERE c.archived = 0 AND s.is_closed = 0`
+      "SELECT COUNT(*) AS c FROM tasks WHERE agency_id = ? AND assigned_to = ? AND status <> 'Done'",
+      agencyId,
+      userId
+    ),
+    db.get<any>(
+      "SELECT COUNT(*) AS c FROM tasks WHERE agency_id = ? AND status <> 'Done' AND due_date IS NOT NULL AND due_date < date('now')",
+      agencyId
+    ),
+    db.get<any>(
+      `SELECT COALESCE(SUM(c.deal_value), 0) + COALESCE((SELECT SUM(d.deal_value) FROM deals d JOIN statuses sd ON sd.id = d.status_id WHERE d.agency_id = ? AND sd.is_closed = 0), 0) AS v
+       FROM clients c JOIN statuses s ON s.id = c.status_id WHERE c.agency_id = ? AND c.archived = 0 AND s.is_closed = 0`,
+      agencyId,
+      agencyId
     ),
   ]);
 
   res.json({
     stats: {
-      totalClients: dash.total_clients ?? 0,
-      activeClients: dash.active_clients ?? 0,
-      completedProjects: dash.completed_projects ?? 0,
-      pendingProjects: dash.pending_projects ?? 0,
-      newLeads: dash.new_leads ?? 0,
+      totalClients: totalClientsRow?.c ?? 0,
+      activeClients: activeClientsRow?.c ?? 0,
+      completedProjects: completedProjectsRow?.c ?? 0,
+      pendingProjects: pendingProjectsRow?.c ?? 0,
+      newLeads: newLeadsRow?.c ?? 0,
       potentialClients: potentialClientsRow?.c ?? 0,
-      followupsDueToday: dash.followups_today ?? 0,
-      overdueFollowups: dash.overdue_followups ?? 0,
-      totalRevenue: dash.total_revenue ?? 0,
-      pendingPayments: dash.pending_payments ?? 0,
+      followupsDueToday: followupsTodayRow?.c ?? 0,
+      overdueFollowups: overdueFollowupsRow?.c ?? 0,
+      totalRevenue: totalRevenueRow?.s ?? 0,
+      pendingPayments: pendingPaymentsRow?.s ?? 0,
       monthlyRevenue: monthlyRevenueRow?.s ?? 0,
-      conversionRate: dash.conversion_rate_pct ?? 0,
+      conversionRate: conversionRow?.pct ?? 0,
       newClientsThisMonth: newClientsRow?.c ?? 0,
       reportsDelivered: reportsRow?.c ?? 0,
       myTasksCount: myTasksCountRow?.c ?? 0,
@@ -116,7 +193,8 @@ router.get('/overview', requireAuth, async (req: AuthRequest, res) => {
   });
 });
 
-router.get('/search', requireAuth, async (req, res) => {
+router.get('/search', requireAuth, async (req: AuthRequest, res) => {
+  const agencyId = req.user!.agency_id;
   const q = String(req.query.q || '').trim();
   if (!q) {
     res.json({ clients: [], projects: [], followups: [], documents: [] });
@@ -127,12 +205,17 @@ router.get('/search', requireAuth, async (req, res) => {
     db.all(
       `SELECT c.id, c.code, c.name, c.business_name, c.city, s.name AS status_name
        FROM clients c JOIN statuses s ON s.id = c.status_id
-       WHERE c.name LIKE ? OR c.business_name LIKE ? OR c.phone LIKE ? OR c.city LIKE ? LIMIT 6`,
-      like, like, like, like
+       WHERE c.agency_id = ? AND (c.name LIKE ? OR c.business_name LIKE ? OR c.phone LIKE ? OR c.city LIKE ?) LIMIT 6`,
+      agencyId, like, like, like, like
     ),
-    db.all('SELECT id, code, name, status FROM projects WHERE name LIKE ? OR code LIKE ? LIMIT 6', like, like),
-    db.all('SELECT id, client_name, due_date, bucket FROM v_followups WHERE client_name LIKE ? OR next_action LIKE ? LIMIT 6', like, like),
-    db.all('SELECT id, filename, kind FROM documents WHERE filename LIKE ? LIMIT 6', like),
+    db.all('SELECT id, code, name, status FROM projects WHERE agency_id = ? AND (name LIKE ? OR code LIKE ?) LIMIT 6', agencyId, like, like),
+    db.all(
+      `SELECT vf.id, vf.client_name, vf.due_date, vf.bucket
+       FROM v_followups vf JOIN clients c ON c.id = vf.client_id
+       WHERE c.agency_id = ? AND (vf.client_name LIKE ? OR vf.next_action LIKE ?) LIMIT 6`,
+      agencyId, like, like
+    ),
+    db.all('SELECT id, filename, kind FROM documents WHERE agency_id = ? AND filename LIKE ? LIMIT 6', agencyId, like),
   ]);
 
   res.json({ clients, projects, followups, documents });

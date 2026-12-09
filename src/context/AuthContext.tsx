@@ -2,10 +2,20 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 import { api, getToken, setToken } from '../lib/api';
 import type { User } from '../types';
 
+export interface RegisterAgencyInput {
+  agency_name: string;
+  owner_name: string;
+  email: string;
+  phone: string;
+  password: string;
+  confirm_password: string;
+}
+
 interface AuthContextValue {
   user: User | null;
   loading: boolean;
   login: (email: string, password: string) => Promise<void>;
+  register: (data: RegisterAgencyInput) => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -43,6 +53,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(res.user);
   };
 
+  const register = async (data: RegisterAgencyInput) => {
+    const res = await api<{ token: string; user: User }>('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+    setToken(res.token);
+    setUser(res.user);
+  };
+
   const logout = async () => {
     try {
       await api('/api/auth/logout', { method: 'POST' });
@@ -53,7 +72,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(null);
   };
 
-  return <AuthContext.Provider value={{ user, loading, login, logout }}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={{ user, loading, login, register, logout }}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth() {

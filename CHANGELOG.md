@@ -2,6 +2,17 @@
 
 All notable changes to **ClientKhata** will be documented in this file.
 
+## [2.0.0] - Agency Signup, Data Isolation, Persistent Notifications & URL Routing
+
+### Added
+- **Agency Registration & Authentication (`/register`, `/login`, `/forgot-password`, `/reset-password`)**: Agencies register directly with Agency Name, Owner Name, Email Address, Phone Number, Password, and Confirm Password. Added secure password reset flow and in-app password change.
+- **Strict Multi-Agency Workspace Isolation (`migrations/006_agency_auth_notifications.sql`)**: Added `agencies`, `password_resets`, `notifications`, `agency_settings`, and `agency_metadata_overrides`, scoping all CRM tables (`clients`, `projects`, `deals`, `tasks`, `followups`, `meetings`, `payments`, `invoices`, `tickets`, `services`, `email_templates`, `email_log`, `saved_reports`, `workflow_rules`, `documents`, `notifications`, `users`) by `agency_id`. Existing local Excel-imported rows bind to the first registered local agency while preserving every record.
+- **Persistent Notifications & Reminders**: Stored live reminders and workflow alerts in `notifications` with **All / Unread / Read** filter tabs, individual **Mark as Read / Unread**, **Mark All as Read**, visual read/unread states, and full notification history.
+- **Page-wise Sidebar URL Routing & Breadcrumbs**: Assigned unique History API routes to every sidebar menu item and client profile (`/clients/:id`), added active sidebar highlighting, browser Back/Forward (`popstate`) support, dynamic `document.title`, and clickable breadcrumbs while keeping the fixed sidebar.
+
+### Removed
+- **Default Admin Login & Super Admin Role**: Removed `admin@clientkhata.local` / `admin123` seeding and eliminated all `super_admin` roles, checks, and UI references across backend, frontend, schema, and docs.
+
 ## [1.4.1] - Vercel & Turso (libSQL) Support
 
 ### Added

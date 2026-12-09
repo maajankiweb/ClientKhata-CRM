@@ -61,11 +61,15 @@ export function loadBaseMetadata(): Record<string, EntitySchema> {
   return parsed.entities || {};
 }
 
-export async function getMergedEntityMetadata(): Promise<Record<string, EntitySchema>> {
+export async function getMergedEntityMetadata(agencyId?: number): Promise<Record<string, EntitySchema>> {
   const base = loadBaseMetadata();
-  const rows = await db.all<{ entity: string; overrides: string }>(
-    'SELECT entity, overrides FROM entity_metadata_overrides'
-  );
+  const rows = agencyId
+    ? await db.all<{ entity: string; overrides: string }>(
+        'SELECT entity, overrides FROM agency_metadata_overrides WHERE agency_id = ?',
+        agencyId
+      )
+    : await db.all<{ entity: string; overrides: string }>('SELECT entity, overrides FROM entity_metadata_overrides');
+
   const overrideMap = new Map<string, MetadataOverrides>();
   for (const r of rows) {
     try {
@@ -124,9 +128,10 @@ export async function getMergedEntityMetadata(): Promise<Record<string, EntitySc
   return merged;
 }
 
-export async function getEntityOverrides(entity: string): Promise<MetadataOverrides> {
+export async function getEntityOverrides(agencyId: number, entity: string): Promise<MetadataOverrides> {
   const row = await db.get<{ overrides?: string }>(
-    'SELECT overrides FROM entity_metadata_overrides WHERE entity = ?',
+    'SELECT overrides FROM agency_metadata_overrides WHERE agency_id = ? AND entity = ?',
+    agencyId,
     entity
   );
   if (!row?.overrides) return {};
@@ -137,11 +142,12 @@ export async function getEntityOverrides(entity: string): Promise<MetadataOverri
   }
 }
 
-export async function saveEntityOverrides(entity: string, overrides: MetadataOverrides) {
+export async function saveEntityOverrides(agencyId: number, entity: string, overrides: MetadataOverrides) {
   await db.run(
-    `INSERT INTO entity_metadata_overrides (entity, overrides, updated_at)
-     VALUES (?, ?, datetime('now'))
-     ON CONFLICT(entity) DO UPDATE SET overrides = excluded.overrides, updated_at = datetime('now')`,
+    `INSERT INTO agency_metadata_overrides (agency_id, entity, overrides, updated_at)
+     VALUES (?, ?, ?, datetime('now'))
+     ON CONFLICT(agency_id, entity) DO UPDATE SET overrides = excluded.overrides, updated_at = datetime('now')`,
+    agencyId,
     entity,
     JSON.stringify(overrides)
   );
@@ -150,9 +156,10 @@ export async function saveEntityOverrides(entity: string, overrides: MetadataOve
 export async function validateRecordAgainstMetadata(
   entity: string,
   payload: Record<string, any>,
-  isPartial = false
+  isPartial = false,
+  agencyId?: number
 ): Promise<string | null> {
-  const all = await getMergedEntityMetadata();
+  const all = await getMergedEntityMetadata(agencyId);
   const schema = all[entity];
   if (!schema) return null;
 

@@ -4,18 +4,21 @@ import { requireAuth, requireRole, type AuthRequest } from '../auth.js';
 
 const router = Router();
 
-router.get('/', requireAuth, async (_req, res) => {
+router.get('/', requireAuth, async (req: AuthRequest, res) => {
   const rows = await db.all(
     `SELECT m.*, c.code AS client_code, c.name AS client_name
      FROM meetings m
      LEFT JOIN clients c ON c.id = m.client_id
-     ORDER BY m.meeting_date DESC, m.id DESC`
+     WHERE m.agency_id = ?
+     ORDER BY m.meeting_date DESC, m.id DESC`,
+    req.user!.agency_id
   );
   res.json({ meetings: rows });
 });
 
 router.post('/', requireAuth, requireRole('member'), async (req: AuthRequest, res) => {
   const b = req.body || {};
+  const agencyId = req.user!.agency_id;
   if (!b.person_name || !b.meeting_date) {
     res.status(400).json({ error: 'person_name and meeting_date are required' });
     return;
@@ -27,14 +30,15 @@ router.post('/', requireAuth, requireRole('member'), async (req: AuthRequest, re
 
   if (!clientId && b.create_client !== false) {
     const dup = whatsapp
-      ? await db.get<any>('SELECT id FROM clients WHERE whatsapp = ? AND archived = 0', whatsapp)
+      ? await db.get<any>('SELECT id FROM clients WHERE agency_id = ? AND whatsapp = ? AND archived = 0', agencyId, whatsapp)
       : null;
     if (dup) {
       clientId = dup.id;
     } else {
       const cRes = await db.run(
-        `INSERT INTO clients (name, business_name, phone, whatsapp, source, status_id, assigned_to)
-         VALUES (?, ?, ?, ?, 'Personal Visit', 5, ?)`,
+        `INSERT INTO clients (agency_id, name, business_name, phone, whatsapp, source, status_id, assigned_to)
+         VALUES (?, ?, ?, ?, ?, 'Personal Visit', 5, ?)`,
+        agencyId,
         b.person_name,
         b.business_name || null,
         phone,
@@ -47,10 +51,11 @@ router.post('/', requireAuth, requireRole('member'), async (req: AuthRequest, re
 
   const result = await db.run(
     `INSERT INTO meetings (
-      client_id, person_name, business_name, phone, whatsapp, location, meeting_date,
+      agency_id, client_id, person_name, business_name, phone, whatsapp, location, meeting_date,
       purpose, discussion_summary, requirements, interest_level, potential_budget,
       next_action, next_followup_date, notes
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    agencyId,
     clientId,
     b.person_name,
     b.business_name || null,
@@ -71,8 +76,8 @@ router.post('/', requireAuth, requireRole('member'), async (req: AuthRequest, re
   res.status(201).json({ id: result.lastInsertRowid, client_id: clientId });
 });
 
-router.delete('/:id', requireAuth, requireRole('member'), async (req, res) => {
-  await db.run('DELETE FROM meetings WHERE id = ?', String(req.params.id));
+router.delete('/:id', requireAuth, requireRole('member'), async (req: AuthRequest, res) => {
+  await db.run('DELETE FROM meetings WHERE id = ? AND agency_id = ?', String(req.params.id), req.user!.agency_id);
   res.json({ ok: true });
 });
 

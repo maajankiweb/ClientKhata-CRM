@@ -102,10 +102,10 @@ export function createApp() {
   app.use('/api/tickets', ticketRoutes);
   app.use('/api/email', emailRoutes);
 
-  app.get('/lead-form', async (_req: Request, res: Response, next: NextFunction) => {
+  app.get('/lead-form', async (req: Request, res: Response, next: NextFunction) => {
     try {
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
-      res.send(await getStandaloneLeadFormHtml());
+      res.send(await getStandaloneLeadFormHtml(req.query.agency));
     } catch (err) {
       next(err);
     }

@@ -1,11 +1,11 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { MetadataProvider } from './context/MetadataContext';
 import { Layout, type NavKey } from './components/Layout';
 import { ClientFormModal } from './components/ClientFormModal';
 import { WhatsAppModal } from './components/WhatsAppModal';
-import { LoginPage } from './pages/LoginPage';
+import { LoginPage, type AuthViewMode } from './pages/LoginPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { ClientsPage } from './pages/ClientsPage';
 import { ClientProfilePage } from './pages/ClientProfilePage';
@@ -26,18 +26,75 @@ import { InvoicesPage } from './pages/InvoicesPage';
 import { DocumentsPage } from './pages/DocumentsPage';
 import { WorkflowsPage } from './pages/WorkflowsPage';
 import { AnalyticsPage, NotificationsPage, SettingsPage, TeamPage } from './pages/AdminPages';
+import {
+  ROUTE_DEFS,
+  buildPathForNav,
+  getAuthModeFromPath,
+  parseNavFromPath,
+} from './lib/routes';
 import type { Client } from './types';
 
 function AppContent() {
   const { user, loading } = useAuth();
-  const [activePage, setActivePage] = useState<NavKey>('dashboard');
-  const [selectedClientId, setSelectedClientId] = useState<number | null>(null);
+  const [pathname, setPathname] = useState<string>(() =>
+    typeof window !== 'undefined' ? window.location.pathname : '/dashboard'
+  );
   const [refreshKey, setRefreshKey] = useState(0);
+  const [notificationVersion, setNotificationVersion] = useState(0);
 
   const [clientModalOpen, setClientModalOpen] = useState(false);
   const [editingClient, setEditingClient] = useState<Client | null>(null);
-
   const [waTarget, setWaTarget] = useState<any>(null);
+
+  const syncFromLocation = useCallback(() => {
+    setPathname(window.location.pathname || '/dashboard');
+  }, []);
+
+  useEffect(() => {
+    window.addEventListener('popstate', syncFromLocation);
+    return () => window.removeEventListener('popstate', syncFromLocation);
+  }, [syncFromLocation]);
+
+  const navigateUrl = useCallback((url: string, replace = false) => {
+    if (typeof window === 'undefined') return;
+    if (replace) {
+      window.history.replaceState({}, '', url);
+    } else if (window.location.pathname + window.location.search !== url) {
+      window.history.pushState({}, '', url);
+    }
+    const cleanPath = url.split('?')[0] || '/';
+    setPathname(cleanPath);
+  }, []);
+
+  const { page: activePage, clientId: selectedClientId } = parseNavFromPath(pathname);
+  const authMode: AuthViewMode = getAuthModeFromPath(pathname) || 'login';
+
+  // Normalize URL when logged in vs auth routes
+  useEffect(() => {
+    if (loading) return;
+    if (user) {
+      if (pathname === '/' || getAuthModeFromPath(pathname) !== null) {
+        navigateUrl('/dashboard', true);
+      }
+    }
+  }, [user, loading, pathname, navigateUrl]);
+
+  // Dynamic browser page title
+  useEffect(() => {
+    if (!user) {
+      const authTitleMap: Record<AuthViewMode, string> = {
+        login: 'Sign In',
+        register: 'Create Agency Account',
+        forgot: 'Forgot Password',
+        reset: 'Reset Password',
+      };
+      document.title = `${authTitleMap[authMode]} — ClientKhata CRM`;
+      return;
+    }
+    const pageTitle = ROUTE_DEFS[activePage]?.title || 'Dashboard';
+    const agencyLabel = user.agency_name ? `${user.agency_name} — ` : '';
+    document.title = `${pageTitle} | ${agencyLabel}ClientKhata CRM`;
+  }, [user, activePage, authMode]);
 
   if (loading) {
     return (
@@ -48,12 +105,16 @@ function AppContent() {
   }
 
   if (!user) {
-    return <LoginPage />;
+    return <LoginPage mode={authMode} onNavigate={(path) => navigateUrl(path)} />;
   }
 
   const navigate = (page: NavKey, clientId?: number) => {
-    if (clientId !== undefined) setSelectedClientId(clientId);
-    setActivePage(page);
+    const targetPath = buildPathForNav(page, clientId);
+    navigateUrl(targetPath);
+  };
+
+  const navigatePath = (path: string) => {
+    navigateUrl(path);
   };
 
   const openAddClient = () => {
@@ -79,7 +140,13 @@ function AppContent() {
   };
 
   return (
-    <Layout activePage={activePage} onNavigate={navigate} onQuickAddClient={openAddClient}>
+    <Layout
+      activePage={activePage}
+      selectedClientId={selectedClientId}
+      notificationVersion={notificationVersion}
+      onNavigate={navigate}
+      onQuickAddClient={openAddClient}
+    >
       {activePage === 'dashboard' && (
         <DashboardPage onNavigate={navigate} onQuickAddClient={openAddClient} onOpenWhatsApp={openWhatsApp} />
       )}
@@ -135,7 +202,12 @@ function AppContent() {
       {activePage === 'workflows' && <WorkflowsPage />}
       {activePage === 'team' && <TeamPage />}
       {activePage === 'analytics' && <AnalyticsPage />}
-      {activePage === 'notifications' && <NotificationsPage />}
+      {activePage === 'notifications' && (
+        <NotificationsPage
+          onUpdated={() => setNotificationVersion((v) => v + 1)}
+          onNavigate={navigatePath}
+        />
+      )}
       {activePage === 'settings' && <SettingsPage />}
 
       <ClientFormModal

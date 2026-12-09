@@ -20,11 +20,17 @@ export function parseRupees(val: unknown): number {
   return Number.isFinite(n) ? Math.max(0, Math.round(n)) : 0;
 }
 
-export async function importExcelBuffer(buffer: Buffer): Promise<ImportSummary> {
+export async function importExcelBuffer(buffer: Buffer, agencyId?: number): Promise<ImportSummary> {
   const wb = XLSX.read(buffer, { type: 'buffer' });
   const sheetName = wb.SheetNames[0];
   if (!sheetName) {
     return { imported: 0, skipped: 0, failed: 0, totalRows: 0, errors: ['Workbook contains no sheets'] };
+  }
+
+  let effectiveAgencyId: number | null = agencyId ?? null;
+  if (!effectiveAgencyId) {
+    const firstAgency = await db.get<{ id: number }>('SELECT id FROM agencies ORDER BY id ASC LIMIT 1');
+    effectiveAgencyId = firstAgency?.id ?? null;
   }
 
   const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(wb.Sheets[sheetName], { defval: '' });
@@ -36,6 +42,7 @@ export async function importExcelBuffer(buffer: Buffer): Promise<ImportSummary> 
 
   const findClientSql = `SELECT id FROM clients
      WHERE archived = 0
+       AND (agency_id = ? OR (? IS NULL AND agency_id IS NULL))
        AND LOWER(TRIM(name)) = LOWER(TRIM(?))
        AND LOWER(COALESCE(TRIM(city), '')) = LOWER(COALESCE(TRIM(?), ''))
      LIMIT 1`;
@@ -43,12 +50,12 @@ export async function importExcelBuffer(buffer: Buffer): Promise<ImportSummary> 
      WHERE client_id = ?
        AND LOWER(TRIM(name)) = LOWER(TRIM(?))
      LIMIT 1`;
-  const insertClientSql = `INSERT INTO clients (name, business_name, phone, whatsapp, city, source, service_required, status_id, notes)
-     VALUES (?, ?, ?, ?, ?, 'Other', 'Website', 7, 'Imported from Excel')`;
-  const insertProjectSql = `INSERT INTO projects (client_id, name, status, budget)
-     VALUES (?, ?, 'In Progress', ?)`;
-  const insertPaymentSql = `INSERT INTO payments (project_id, amount, paid_on, kind, note)
-     VALUES (?, ?, NULL, 'payment', 'Imported from Excel')`;
+  const insertClientSql = `INSERT INTO clients (agency_id, name, business_name, phone, whatsapp, city, source, service_required, status_id, notes)
+     VALUES (?, ?, ?, ?, ?, ?, 'Other', 'Website', 7, 'Imported from Excel')`;
+  const insertProjectSql = `INSERT INTO projects (agency_id, client_id, name, status, budget)
+     VALUES (?, ?, ?, 'In Progress', ?)`;
+  const insertPaymentSql = `INSERT INTO payments (agency_id, project_id, amount, paid_on, kind, note)
+     VALUES (?, ?, ?, NULL, 'payment', 'Imported from Excel')`;
 
   for (let index = 0; index < rows.length; index++) {
     const row = rows[index];
@@ -82,26 +89,40 @@ export async function importExcelBuffer(buffer: Buffer): Promise<ImportSummary> 
       void parseRupees(norm['payment due'] ?? 0);
 
       const outcome = await db.transaction(async (tx) => {
-        const existingClient = await tx.get<{ id: number }>(findClientSql, effectiveClientName, city ?? '');
+        const existingClient = await tx.get<{ id: number }>(
+          findClientSql,
+          effectiveAgencyId,
+          effectiveAgencyId,
+          effectiveClientName,
+          city ?? ''
+        );
 
         if (existingClient) {
           if (!projectName) return 'skipped' as const;
           const existingProject = await tx.get<{ id: number }>(findProjectSql, existingClient.id, projectName);
           if (existingProject) return 'skipped' as const;
-          const pRes = await tx.run(insertProjectSql, existingClient.id, projectName, budget);
+          const pRes = await tx.run(insertProjectSql, effectiveAgencyId, existingClient.id, projectName, budget);
           if (received > 0) {
-            await tx.run(insertPaymentSql, pRes.lastInsertRowid, received);
+            await tx.run(insertPaymentSql, effectiveAgencyId, pRes.lastInsertRowid, received);
           }
           return 'imported' as const;
         }
 
-        const cRes = await tx.run(insertClientSql, effectiveClientName, businessName, phone, whatsapp, city);
+        const cRes = await tx.run(
+          insertClientSql,
+          effectiveAgencyId,
+          effectiveClientName,
+          businessName,
+          phone,
+          whatsapp,
+          city
+        );
         const clientId = cRes.lastInsertRowid;
 
         if (projectName) {
-          const pRes = await tx.run(insertProjectSql, clientId, projectName, budget);
+          const pRes = await tx.run(insertProjectSql, effectiveAgencyId, clientId, projectName, budget);
           if (received > 0) {
-            await tx.run(insertPaymentSql, pRes.lastInsertRowid, received);
+            await tx.run(insertPaymentSql, effectiveAgencyId, pRes.lastInsertRowid, received);
           }
         }
         return 'imported' as const;

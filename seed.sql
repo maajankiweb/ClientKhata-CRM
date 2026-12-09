@@ -1,7 +1,7 @@
 -- Seed script. Run AFTER schema.sql:  sqlite3 data/crm.db < seed.sql
 -- Contains ONLY default settings and WhatsApp templates.
 -- No demo, sample, or real client data is ever included in source control.
--- The first super_admin user is created by the app on first run.
+-- Agencies and users register via the Sign Up page.
 
 PRAGMA foreign_keys = ON;
 

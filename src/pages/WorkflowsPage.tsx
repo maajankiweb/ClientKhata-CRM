@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Zap, Plus, Trash2, Play, Code2, Copy, Check, ExternalLink } from 'lucide-react';
 import { api } from '../lib/api';
+import { useAuth } from '../context/AuthContext';
 import type { StatusItem } from '../types';
 
 interface WorkflowRule {
@@ -32,6 +33,7 @@ const ACTIONS = [
 ];
 
 export function WorkflowsPage() {
+  const { user } = useAuth();
   const [rules, setRules] = useState<WorkflowRule[]>([]);
   const [statuses, setStatuses] = useState<StatusItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -137,9 +139,11 @@ export function WorkflowsPage() {
   };
 
   const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3001';
-  const formUrl = `${origin}/lead-form`;
+  const agencyParam = user?.agency_id ? `?agency=${user.agency_id}` : '';
+  const formUrl = `${origin}/lead-form${agencyParam}`;
   const iframeSnippet = `<iframe src="${formUrl}" width="100%" height="620" style="border:0;border-radius:12px;" title="Contact Form"></iframe>`;
   const htmlSnippet = `<form action="${origin}/api/public/lead" method="POST">
+  <input type="hidden" name="agency_id" value="${user?.agency_id || ''}" />
   <div style="position:absolute;left:-9999px;"><input name="company_website_hp" tabindex="-1" autocomplete="off" /></div>
   <input name="name" placeholder="Full Name" required />
   <input name="business_name" placeholder="Company" />

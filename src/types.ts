@@ -1,12 +1,30 @@
-export type Role = 'super_admin' | 'admin' | 'manager' | 'member' | 'viewer';
+export type Role = 'admin' | 'manager' | 'member' | 'viewer';
 
 export interface User {
   id: number;
+  agency_id?: number;
+  agency_name?: string;
   name: string;
   email: string;
+  phone?: string | null;
   role: Role;
   active?: number;
   created_at?: string;
+}
+
+export interface NotificationItem {
+  id: number;
+  agency_id: number;
+  notification_key?: string | null;
+  type: string;
+  title: string;
+  message: string;
+  entity_type?: string | null;
+  entity_id?: number | null;
+  link?: string | null;
+  is_read: number;
+  read_at?: string | null;
+  created_at: string;
 }
 
 export interface StatusItem {

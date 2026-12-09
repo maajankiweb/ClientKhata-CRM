@@ -263,24 +263,11 @@ export async function initDatabase() {
   await db.exec(schemaSql);
   await runMigrations();
 
-  // Create first super_admin on first run if no users exist
-  const countRow = await db.get<{ c: number }>('SELECT COUNT(*) as c FROM users');
-  if ((countRow?.c || 0) === 0) {
-    await db.run(
-      'INSERT INTO users (name, email, password_hash, role, active) VALUES (?, ?, ?, ?, 1)',
-      'Ashish Kumar',
-      'admin@clientkhata.local',
-      hashPassword('admin123'),
-      'super_admin'
-    );
-  }
-
-  // Ensure default settings + templates exist
+  // Ensure default settings & starter templates exist (no default admin account)
   const tplRow = await db.get<{ c: number }>('SELECT COUNT(*) as c FROM templates');
   if ((tplRow?.c || 0) === 0) {
     await db.exec(`
       INSERT OR IGNORE INTO settings (key, value) VALUES
-        ('company_name','My Agency'),
         ('currency','INR'),
         ('country_code','91'),
         ('backup_dir','backups'),

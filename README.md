@@ -27,7 +27,9 @@
 - **Saved Reports & Customizable Dashboard:** Filterable report builder (date range, source, status, assigned user) with table, bar, line, and pie/donut chart outputs plus CSV/Excel export; per-user dashboard customization to show, hide, and reorder KPI cards and widgets.
 - **Payments & Revenue Ledger:** Track advances, milestone payments, automatic pending balances, and monthly revenue analytics.
 - **Support Tickets & Light Email (SMTP):** Per-client Tickets/Issues tracker (`TCK-001`) with priority, status, assignment, and resolution dates; reusable email templates and single-recipient email sending via your own SMTP settings (logged directly to the client activity timeline; no mass email or inbox sync).
-- **Modern Fixed-Sidebar Dashboard:** Real-time customizable KPI cards and charts, interactive analytics, global `Ctrl+K` search, light/dark modes, and a permanently fixed collapsible sidebar on desktop (responsive drawer on mobile).
+- **Modern Fixed-Sidebar Dashboard & Page-wise Routing:** Real-time customizable KPI cards and charts, interactive analytics, global `Ctrl+K` search, light/dark modes, persistent breadcrumbs, dynamic page titles, unique URLs per sidebar view (`/dashboard`, `/clients`, `/clients/:id`, `/leads`, etc.), and a permanently fixed collapsible sidebar on desktop (responsive drawer on mobile).
+- **Multi-Agency Workspace & Private Data Isolation:** Register your agency from `/register` (Agency Name, Owner Name, Email, Phone, Password) — no hardcoded default admin or Super Admin accounts. Each agency operates in its own isolated `agency_id` workspace across all clients, projects, reports, invoices, and notifications, with secure login, logout, and password reset.
+- **Persistent Notifications & Reminders:** Database-backed notification history (`notifications` table) for overdue follow-ups, due payments, overdue tasks, and workflows with **All / Unread / Read** filters, individual **Mark as Read / Unread**, and **Mark All as Read**.
 - **Backup & Restore:** Download consistent `.db` snapshots with **Backup Now** and restore cleanly from **Settings**.
 - **Workflow Automation & Public Lead Form (Optional):** Simple workflow rules engine with 4 built-in rules (toggleable) for lead created, status changed, overdue follow-ups/payments, and inactive leads. Includes an optional standalone public lead capture form (`/lead-form`) and embeddable HTML snippet protected by honeypot + IP rate limiting (*note: external website embedding requires the app to be reachable from the internet, so this feature is optional*).
 - **Custom Fields Across Forms, Lists, Filters & Exports:** Admins can add text, number, date, dropdown, and checkbox fields to Clients and Projects (plus Deals, Tasks, and Invoices) in Settings; custom fields render automatically in forms, table columns, filter bars, and CSV/Excel exports.
@@ -67,7 +69,7 @@ npm run build
 npm start
 ```
 
-Open `http://localhost:3001` and sign in with the bootstrapped local admin account (`admin@clientkhata.local` / `admin123`), then change the password right away in **Team Management**.
+Open `http://localhost:3001` (or `/register`), create your agency workspace via **Create Agency**, and start managing your CRM. Zero default administrator or hardcoded credentials are seeded.
 
 ### Optional: Import Your Local Excel Sheet
 
@@ -121,7 +123,7 @@ ClientKhata runs 100% locally with `data/crm.db` by default, and also includes b
    - `TURSO_DATABASE_URL` (e.g. `libsql://your-db.turso.io`)
    - `TURSO_AUTH_TOKEN`
    - `AUTH_SECRET` (any long random string)
-3. Deploy (or redeploy) on Vercel. Tables, migrations (`001`–`005`), and the initial admin user (`admin@clientkhata.local` / `admin123`) are initialized automatically on first request.
+3. Deploy (or redeploy) on Vercel. Tables and migrations (`001`–`006`) initialize automatically on first request, and agencies can register directly from `/register` with full workspace isolation.
 
 > **Deployment Note:** Without `TURSO_DATABASE_URL`, Vercel's serverless runtime has no persistent SQLite disk. Keep `TURSO_DATABASE_URL` unset for local-only `data/crm.db` mode, or set it on Vercel for persistent mobile/web access.
 

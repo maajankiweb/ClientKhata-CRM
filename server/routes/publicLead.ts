@@ -18,6 +18,16 @@ function checkRateLimit(ip: string): boolean {
   return true;
 }
 
+async function resolveAgency(rawAgencyId?: unknown): Promise<{ id: number; name: string } | null> {
+  const num = Number(rawAgencyId || 0);
+  if (num > 0) {
+    const found = await db.get<{ id: number; name: string }>('SELECT id, name FROM agencies WHERE id = ?', num);
+    return found ?? null;
+  }
+  const agencies = await db.all<{ id: number; name: string }>('SELECT id, name FROM agencies ORDER BY id ASC LIMIT 2');
+  return agencies.length === 1 ? agencies[0] : null;
+}
+
 router.post('/lead', async (req, res) => {
   const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'unknown').split(',')[0].trim();
   if (!checkRateLimit(ip)) {
@@ -31,6 +41,12 @@ router.post('/lead', async (req, res) => {
     return;
   }
 
+  const agency = await resolveAgency(b.agency_id);
+  if (!agency) {
+    res.status(400).json({ error: 'Agency identifier is missing or invalid for this lead form.' });
+    return;
+  }
+
   const name = String(b.name || '').trim();
   if (!name) {
     res.status(400).json({ error: 'Name is required' });
@@ -40,10 +56,15 @@ router.post('/lead', async (req, res) => {
   const phone = normalizePhone(b.phone);
   const whatsapp = normalizePhone(b.whatsapp) ?? phone;
   if (whatsapp) {
-    const dup = await db.get<any>('SELECT id FROM clients WHERE whatsapp = ? AND archived = 0', whatsapp);
+    const dup = await db.get<any>(
+      'SELECT id FROM clients WHERE agency_id = ? AND whatsapp = ? AND archived = 0',
+      agency.id,
+      whatsapp
+    );
     if (dup) {
       await db.run(
-        'INSERT INTO activities (client_id, type, text) VALUES (?, ?, ?)',
+        'INSERT INTO activities (agency_id, client_id, type, text) VALUES (?, ?, ?, ?)',
+        agency.id,
         dup.id,
         'Note',
         `Repeat inquiry via Public Website Form: ${b.service_required || ''} ${b.notes || ''}`.trim()
@@ -54,8 +75,9 @@ router.post('/lead', async (req, res) => {
   }
 
   const result = await db.run(
-    `INSERT INTO clients (name, business_name, phone, whatsapp, email, city, source, service_required, status_id, notes)
-     VALUES (?, ?, ?, ?, ?, ?, 'Website', ?, 1, ?)`,
+    `INSERT INTO clients (agency_id, name, business_name, phone, whatsapp, email, city, source, service_required, status_id, notes)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'Website', ?, 1, ?)`,
+    agency.id,
     name,
     b.business_name || null,
     phone,
@@ -68,20 +90,27 @@ router.post('/lead', async (req, res) => {
 
   const clientId = result.lastInsertRowid;
   await db.run(
-    'INSERT INTO activities (client_id, type, text) VALUES (?, ?, ?)',
+    'INSERT INTO activities (agency_id, client_id, type, text) VALUES (?, ?, ?, ?)',
+    agency.id,
     clientId,
     'New Client Added',
     `Submitted via Public Website Lead Form (${b.service_required || 'General inquiry'})`
   );
 
-  await runWorkflowsForEvent('lead_created', { clientId, userId: null });
+  await runWorkflowsForEvent('lead_created', { agencyId: agency.id, clientId, userId: null });
 
   res.status(201).json({ ok: true, id: clientId, message: 'Thank you! Your inquiry has been received.' });
 });
 
-export async function getStandaloneLeadFormHtml(): Promise<string> {
-  const row = await db.get<{ value?: string }>("SELECT value FROM settings WHERE key = 'company_name'");
-  const company = (row?.value || 'ClientKhata Agency').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+export async function getStandaloneLeadFormHtml(rawAgencyId?: unknown): Promise<string> {
+  const agency = await resolveAgency(rawAgencyId);
+  const row = agency
+    ? await db.get<{ value?: string }>(
+        "SELECT value FROM agency_settings WHERE agency_id = ? AND key = 'company_name'",
+        agency.id
+      )
+    : undefined;
+  const company = (row?.value || agency?.name || 'ClientKhata Agency').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -107,6 +136,7 @@ export async function getStandaloneLeadFormHtml(): Promise<string> {
     <h1>Get in Touch with ${company}</h1>
     <p class="sub">Share your requirements and our team will reach out shortly.</p>
     <form id="leadForm">
+      <input type="hidden" name="agency_id" value="${agency?.id || ''}" />
       <div class="hp"><label>Website<input name="company_website_hp" tabindex="-1" autocomplete="off" /></label></div>
       <label>Full Name *</label><input name="name" required placeholder="Your full name" />
       <label>Company / Business Name</label><input name="business_name" placeholder="Optional" />

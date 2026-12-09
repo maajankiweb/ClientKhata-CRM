@@ -9,11 +9,13 @@ PRAGMA journal_mode = WAL;
 -- ---------- Users & settings ----------
 CREATE TABLE IF NOT EXISTS users (
   id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  agency_id     INTEGER,
   name          TEXT NOT NULL,
   email         TEXT NOT NULL UNIQUE,
-  password_hash TEXT NOT NULL,                -- hash with bcrypt/argon2 in the app, never plain text
+  phone         TEXT,
+  password_hash TEXT NOT NULL,                -- hash with scrypt in the app, never plain text
   role          TEXT NOT NULL DEFAULT 'member'
-                CHECK (role IN ('super_admin','admin','manager','member','viewer')),
+                CHECK (role IN ('admin','manager','member','viewer')),
   active        INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1)),
   created_at    TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -61,9 +63,8 @@ CREATE TABLE IF NOT EXISTS clients (
   created_at         TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at         TEXT NOT NULL DEFAULT (datetime('now'))
 );
--- Duplicate prevention: one active record per WhatsApp number
-CREATE UNIQUE INDEX IF NOT EXISTS ux_clients_whatsapp
-  ON clients(whatsapp) WHERE whatsapp IS NOT NULL AND archived = 0;
+-- Duplicate prevention: one active record per WhatsApp number per agency
+DROP INDEX IF EXISTS ux_clients_whatsapp;
 CREATE INDEX IF NOT EXISTS ix_clients_status ON clients(status_id);
 CREATE INDEX IF NOT EXISTS ix_clients_next_fu ON clients(next_followup_date);
 

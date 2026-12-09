@@ -31,10 +31,13 @@ import {
   Zap,
   LifeBuoy,
   Mail,
+  ChevronRight,
+  Home,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { api } from '../lib/api';
+import { buildPathForNav, getBreadcrumbs } from '../lib/routes';
 
 export type NavKey =
   | 'dashboard'
@@ -70,12 +73,21 @@ interface NavItem {
 
 interface LayoutProps {
   activePage: NavKey;
+  selectedClientId?: number | null;
+  notificationVersion?: number;
   onNavigate: (page: NavKey, clientId?: number) => void;
   onQuickAddClient: () => void;
   children: React.ReactNode;
 }
 
-export function Layout({ activePage, onNavigate, onQuickAddClient, children }: LayoutProps) {
+export function Layout({
+  activePage,
+  selectedClientId,
+  notificationVersion = 0,
+  onNavigate,
+  onQuickAddClient,
+  children,
+}: LayoutProps) {
   const { user, logout } = useAuth();
   const { dark, toggle } = useTheme();
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -86,10 +98,10 @@ export function Layout({ activePage, onNavigate, onQuickAddClient, children }: L
   const [searchResults, setSearchResults] = useState<any>(null);
 
   useEffect(() => {
-    api<{ unreadCount: number }>('/api/notifications')
+    api<{ unreadCount: number }>('/api/notifications?filter=unread')
       .then((res) => setUnreadCount(res.unreadCount || 0))
       .catch(() => {});
-  }, [activePage]);
+  }, [activePage, notificationVersion]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -153,7 +165,9 @@ export function Layout({ activePage, onNavigate, onQuickAddClient, children }: L
             {!isCompact && (
               <div className="min-w-0">
                 <div className="font-bold text-sm tracking-tight text-slate-900 dark:text-white truncate">ClientKhata</div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">Local-First CRM & CMS</div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                  {user?.agency_name || 'Agency Workspace'}
+                </div>
               </div>
             )}
           </div>
@@ -192,17 +206,22 @@ export function Layout({ activePage, onNavigate, onQuickAddClient, children }: L
             const Icon = item.icon;
             const active =
               activePage === item.key || (activePage === 'client-profile' && item.key === 'clients');
+            const href = buildPathForNav(item.key);
             return (
-              <button
+              <a
                 key={item.key}
+                href={href}
                 title={isCompact ? item.label : undefined}
-                onClick={() => {
+                aria-current={active ? 'page' : undefined}
+                onClick={(e) => {
+                  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button === 1) return;
+                  e.preventDefault();
                   onNavigate(item.key);
                   setMobileOpen(false);
                 }}
                 className={`w-full flex items-center ${isCompact ? 'justify-center px-2' : 'justify-between px-3'} py-2 rounded-lg text-[13px] font-medium transition cursor-pointer relative ${
                   active
-                    ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
+                    ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 font-semibold'
                     : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70'
                 }`}
               >
@@ -218,7 +237,7 @@ export function Layout({ activePage, onNavigate, onQuickAddClient, children }: L
                 {isCompact && item.badge && item.badge > 0 ? (
                   <span className="absolute top-1.5 right-2 h-2 w-2 rounded-full bg-rose-500" />
                 ) : null}
-              </button>
+              </a>
             );
           })}
         </nav>
@@ -329,7 +348,44 @@ export function Layout({ activePage, onNavigate, onQuickAddClient, children }: L
           </div>
         </header>
 
-        <main className="flex-1 p-4 lg:p-6 max-w-[1600px] w-full mx-auto">{children}</main>
+        <main className="flex-1 p-4 lg:p-6 max-w-[1600px] w-full mx-auto">
+          <nav aria-label="Breadcrumb" className="mb-4 flex flex-wrap items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+            <a
+              href="/dashboard"
+              onClick={(e) => {
+                e.preventDefault();
+                onNavigate('dashboard');
+              }}
+              className="inline-flex items-center gap-1 hover:text-indigo-600 dark:hover:text-indigo-400 transition"
+            >
+              <Home className="w-3.5 h-3.5" />
+              <span className="font-medium">{user?.agency_name || 'ClientKhata'}</span>
+            </a>
+            {getBreadcrumbs(activePage, selectedClientId).map((crumb, idx, arr) => {
+              const isLast = idx === arr.length - 1;
+              return (
+                <React.Fragment key={`${crumb.label}-${idx}`}>
+                  <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  {crumb.key && !isLast ? (
+                    <a
+                      href={buildPathForNav(crumb.key)}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        onNavigate(crumb.key!);
+                      }}
+                      className="hover:text-indigo-600 dark:hover:text-indigo-400 transition font-medium"
+                    >
+                      {crumb.label}
+                    </a>
+                  ) : (
+                    <span className="font-semibold text-slate-700 dark:text-slate-200">{crumb.label}</span>
+                  )}
+                </React.Fragment>
+              );
+            })}
+          </nav>
+          {children}
+        </main>
         <footer className="px-4 lg:px-6 py-3 border-t border-slate-200 dark:border-slate-800 bg-white/60 dark:bg-slate-900/60 text-center text-xs text-slate-500 dark:text-slate-400">
           ClientKhata • Build by <span className="font-semibold text-slate-700 dark:text-slate-200">Maajanki Web Tech</span>
         </footer>
