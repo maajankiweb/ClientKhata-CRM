@@ -11,6 +11,7 @@ import {
   X,
   Edit,
   Trash2,
+  Phone,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { formatDate, formatINR, statusColor } from '../lib/format';
@@ -252,32 +253,36 @@ export function LeadsPage({ onOpenProfile, onAddLead, onOpenWhatsApp, refreshKey
       {loading ? (
         <div className="py-14 text-center text-sm text-slate-400">Loading pipeline...</div>
       ) : mode === 'leads-kanban' ? (
-        <div className="flex gap-3.5 overflow-x-auto pb-4">
-          {statuses.map((st) => {
-            const colItems = clients.filter((c) => c.status_id === st.id);
-            const stageTotal = colItems.reduce((sum, c) => sum + Number(c.deal_value || 0), 0);
-            const stageWeighted = colItems.reduce(
-              (sum, c) => sum + Math.round((Number(c.deal_value || 0) * Number(c.probability ?? 20)) / 100),
-              0
-            );
-            const isOver = dragOverStageId === st.id;
+        <div className="space-y-2">
+          <div className="md:hidden text-[11px] text-slate-400">
+            Swipe horizontally between stages or use &ldquo;Move to&rdquo; on any card.
+          </div>
+          <div className="flex gap-3.5 overflow-x-auto pb-4 snap-x snap-mandatory touch-pan-x">
+            {statuses.map((st) => {
+              const colItems = clients.filter((c) => c.status_id === st.id);
+              const stageTotal = colItems.reduce((sum, c) => sum + Number(c.deal_value || 0), 0);
+              const stageWeighted = colItems.reduce(
+                (sum, c) => sum + Math.round((Number(c.deal_value || 0) * Number(c.probability ?? 20)) / 100),
+                0
+              );
+              const isOver = dragOverStageId === st.id;
 
-            return (
-              <div
-                key={st.id}
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setDragOverStageId(st.id);
-                }}
-                onDragLeave={() => setDragOverStageId(null)}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  setDragOverStageId(null);
-                  const id = draggedId ?? Number(e.dataTransfer.getData('text/plain'));
-                  setDraggedId(null);
-                  if (id) moveLeadStage(id, st.id);
-                }}
-                className={`w-72 shrink-0 rounded-2xl border p-3 space-y-3 transition ${
+              return (
+                <div
+                  key={st.id}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setDragOverStageId(st.id);
+                  }}
+                  onDragLeave={() => setDragOverStageId(null)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setDragOverStageId(null);
+                    const id = draggedId ?? Number(e.dataTransfer.getData('text/plain'));
+                    setDraggedId(null);
+                    if (id) moveLeadStage(id, st.id);
+                  }}
+                  className={`w-[84vw] sm:w-72 snap-center shrink-0 rounded-2xl border p-3 space-y-3 transition ${
                   isOver
                     ? 'bg-indigo-50/70 dark:bg-indigo-950/30 border-indigo-400'
                     : 'bg-slate-100/80 dark:bg-slate-900/70 border-slate-200 dark:border-slate-800'
@@ -352,21 +357,31 @@ export function LeadsPage({ onOpenProfile, onAddLead, onOpenWhatsApp, refreshKey
                           )}
                         </div>
 
-                        <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-1.5">
+                        <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
                           <select
+                            aria-label="Move to stage"
                             value={c.status_id}
                             onChange={(e) => moveLeadStage(c.id, Number(e.target.value))}
-                            className="flex-1 min-w-0 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-[11px]"
+                            className="flex-1 min-w-0 min-h-[38px] px-2 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
                           >
                             {statuses.map((opt) => (
-                              <option key={opt.id} value={opt.id}>{opt.name}</option>
+                              <option key={opt.id} value={opt.id}>Move to: {opt.name}</option>
                             ))}
                           </select>
+                          {(c.phone || c.whatsapp) && (
+                            <a
+                              href={`tel:${(c.phone || c.whatsapp || '').replace(/[^\d+]/g, '')}`}
+                              title="Call"
+                              className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 hover:bg-indigo-100 dark:bg-indigo-950/50"
+                            >
+                              <Phone className="w-3.5 h-3.5" />
+                            </a>
+                          )}
                           {(c.whatsapp || c.phone) && (
                             <button
                               onClick={() => onOpenWhatsApp(c)}
                               title="WhatsApp"
-                              className="p-1.5 rounded-lg bg-emerald-50 text-emerald-600 hover:bg-emerald-100 dark:bg-emerald-950/50 cursor-pointer"
+                              className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 hover:bg-emerald-100 dark:bg-emerald-950/50 cursor-pointer"
                             >
                               <MessageCircle className="w-3.5 h-3.5" />
                             </button>
@@ -374,7 +389,7 @@ export function LeadsPage({ onOpenProfile, onAddLead, onOpenWhatsApp, refreshKey
                           <button
                             onClick={() => onOpenProfile(c.id)}
                             title="Open Client"
-                            className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 cursor-pointer"
+                            className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl bg-slate-100 dark:bg-slate-800 cursor-pointer"
                           >
                             <ArrowRight className="w-3.5 h-3.5" />
                           </button>
@@ -386,6 +401,7 @@ export function LeadsPage({ onOpenProfile, onAddLead, onOpenWhatsApp, refreshKey
               </div>
             );
           })}
+          </div>
         </div>
       ) : mode === 'deals-kanban' ? (
         deals.length === 0 ? (

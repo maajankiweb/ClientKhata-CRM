@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { BarChart3, Download, Plus, Save, Trash2 } from 'lucide-react';
-import { api, getToken } from '../lib/api';
+import { api } from '../lib/api';
 import { CLIENT_SOURCES, formatINR } from '../lib/format';
 import { BarChart, DonutChart, LineChart } from './Charts';
 import type { SavedReport, StatusItem, User } from '../types';
@@ -104,7 +104,6 @@ export function SavedReportsBuilder() {
       status,
       assigned_to: assignedTo,
       groupBy,
-      token: getToken() || '',
     });
     return `/api/reports/export?${params.toString()}`;
   };

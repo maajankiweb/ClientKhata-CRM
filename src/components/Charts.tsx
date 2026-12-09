@@ -19,7 +19,8 @@ export function BarChart({
   const max = Math.max(...data.map((d) => Number(d[valueKey] || 0)), 1);
 
   return (
-    <div className="h-52 flex items-end gap-3 pt-6 pb-2 px-2">
+    <div className="w-full overflow-x-auto">
+    <div className="h-52 min-w-[300px] flex items-end gap-2 sm:gap-3 pt-6 pb-2 px-1 sm:px-2">
       {data.map((d, i) => {
         const val = Number(d[valueKey] || 0);
         const pct = Math.max(6, Math.round((val / max) * 100));
@@ -40,6 +41,7 @@ export function BarChart({
           </div>
         );
       })}
+    </div>
     </div>
   );
 }

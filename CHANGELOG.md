@@ -2,6 +2,16 @@
 
 All notable changes to **ClientKhata** will be documented in this file.
 
+## [2.1.0] - Mobile-First Responsive UI, Installable PWA, Phone Security & Capacitor
+
+### Added
+- **Mobile-First Responsive Shell & Breakpoints (`src/components/Layout.tsx`, `src/components/MobileUI.tsx`, `src/components/QuickCreateSheet.tsx`)**: Desktop (`>=1024px`) fixed collapsible sidebar, Tablet (`768-1023px`) collapsed icon-only sidebar, and Mobile (`<768px`) fixed top bar + 5-item bottom tab bar (`Dashboard`, `Clients`, `Follow-ups`, `Projects`, `More` bottom sheet) + floating `+` quick-add sheet (`New Lead / Client`, `New Follow-up`, `New Project`, `New Payment`).
+- **App-Like Mobile Interactions**: `Today at a Glance` queue first on mobile (`DashboardPage`), stacked client/project/payment cards with one-tap `tel:` Call & pre-filled WhatsApp buttons, swipe-right Done / swipe-left Snooze `+3d` on follow-ups (with accessible buttons), pull-to-refresh lists, skeleton loaders, bottom-sheet filters, full-screen mobile form sheets with sticky Save & `16px+` inputs, Agenda default on mobile `CalendarPage`, horizontal swipe Kanban with Move-to menu, haptics (`navigator.vibrate`), toasts, and `prefers-reduced-motion` + system-following Dark/Light theme.
+- **Mobile-First Landing Page (`src/pages/LandingPage.tsx`)**: Stacked CTA hero with local WebP mockups (`public/images/*.webp`), sticky bottom `Get Started` bar on mobile, hamburger drawer, 1-column features grid, and accordion FAQ with zero external font/CDN calls.
+- **Installable PWA (`public/manifest.webmanifest`, `public/sw.js`, `public/icons/*`)**: Standalone manifest (`192x192`, `512x512`, `maskable 512x512`, `apple-touch-icon.png`), iOS meta tags, versioned shell cache with automatic old-cache cleanup & `New version available — Refresh` banner, `beforeinstallprompt` install banner + iPhone Share → Add to Home Screen instructions, and session-only read-only Offline fallback.
+- **Phone Access Security & Local HTTPS (`scripts/setup-https.mjs`, `server/index.ts`, `server/app.ts`)**: `httpOnly` + `SameSite=Lax` (+ `Secure` on HTTPS) session cookies, login/signup/reset rate limiting, origin-restricted CORS, authenticated `/data/files/*` access, localhost (`127.0.0.1`) default bind with Settings opt-in LAN toggle + warning, `mkcert` local HTTPS script, and Tailscale Serve instructions.
+- **Phase 2 Native Packaging (`capacitor.config.ts`, `src/lib/nativeSqlite.ts`)**: Capacitor Android/iOS project config, on-device SQLite bridge, and Desktop ↔ Phone Portable JSON Backup Export/Import in Settings.
+
 ## [2.0.0] - Agency Signup, Data Isolation, Persistent Notifications & URL Routing
 
 ### Added

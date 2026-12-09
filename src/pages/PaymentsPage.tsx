@@ -1,10 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { IndianRupee, MessageCircle, Plus, Trash2, X } from 'lucide-react';
+import { IndianRupee, MessageCircle, Plus, Trash2 } from 'lucide-react';
 import { api } from '../lib/api';
 import { formatDate, formatINR, statusColor } from '../lib/format';
+import { useFeedback } from '../context/FeedbackContext';
+import { BottomSheet, PullToRefresh } from '../components/MobileUI';
 import type { Payment, Project } from '../types';
 
 export function PaymentsPage({ onOpenWhatsApp }: { onOpenWhatsApp: (target: any) => void }) {
+  const { toast } = useFeedback();
   const [payments, setPayments] = useState<Payment[]>([]);
   const [balances, setBalances] = useState<any[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
@@ -18,14 +21,14 @@ export function PaymentsPage({ onOpenWhatsApp }: { onOpenWhatsApp: (target: any)
     note: '',
   });
 
-  const load = () => {
-    api<{ payments: Payment[]; projectBalances: any[] }>('/api/payments')
-      .then((r) => {
+  const load = async () => {
+    await Promise.all([
+      api<{ payments: Payment[]; projectBalances: any[] }>('/api/payments').then((r) => {
         setPayments(r.payments);
         setBalances(r.projectBalances);
-      })
-      .catch(() => {});
-    api<{ projects: Project[] }>('/api/projects').then((r) => setProjects(r.projects)).catch(() => {});
+      }),
+      api<{ projects: Project[] }>('/api/projects').then((r) => setProjects(r.projects)),
+    ]).catch(() => {});
   };
 
   useEffect(() => {
@@ -35,6 +38,7 @@ export function PaymentsPage({ onOpenWhatsApp }: { onOpenWhatsApp: (target: any)
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
     await api('/api/payments', { method: 'POST', body: JSON.stringify(form) });
+    toast('Payment recorded');
     setModalOpen(false);
     setForm({ ...form, amount: '', note: '' });
     load();
@@ -42,6 +46,7 @@ export function PaymentsPage({ onOpenWhatsApp }: { onOpenWhatsApp: (target: any)
 
   const handleDelete = async (id: number) => {
     await api(`/api/payments/${id}`, { method: 'DELETE' });
+    toast('Payment deleted', 'info');
     load();
   };
 
@@ -50,6 +55,7 @@ export function PaymentsPage({ onOpenWhatsApp }: { onOpenWhatsApp: (target: any)
   const totalValue = balances.reduce((s, b) => s + Number(b.budget || 0), 0);
 
   return (
+    <PullToRefresh onRefresh={load}>
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
@@ -78,7 +84,41 @@ export function PaymentsPage({ onOpenWhatsApp }: { onOpenWhatsApp: (target: any)
 
       <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden">
         <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 font-semibold text-sm">Project-wise Payment Status</div>
-        <div className="overflow-x-auto">
+        <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+          {balances.map((b) => (
+            <div key={b.project_id} className="p-4 space-y-2 text-xs">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <div className="font-bold text-sm text-slate-900 dark:text-white">{b.name}</div>
+                  <div className="text-slate-500">{b.client_name} • {b.code}</div>
+                </div>
+                <span className={`px-2 py-0.5 text-[10px] font-semibold rounded-full border ${statusColor(b.payment_status)}`}>{b.payment_status}</span>
+              </div>
+              <div className="grid grid-cols-3 gap-2 bg-slate-50 dark:bg-slate-800/60 rounded-xl p-2">
+                <div><div className="text-[10px] text-slate-400">Budget</div><div className="font-semibold">{formatINR(b.budget)}</div></div>
+                <div><div className="text-[10px] text-slate-400">Received</div><div className="font-semibold text-emerald-600">{formatINR(b.received)}</div></div>
+                <div><div className="text-[10px] text-slate-400">Due</div><div className="font-bold text-rose-600">{formatINR(Math.max(0, b.due))}</div></div>
+              </div>
+              {b.due > 0 && (b.whatsapp || b.phone) && (
+                <button
+                  onClick={() =>
+                    onOpenWhatsApp({
+                      id: b.client_id,
+                      name: b.client_name,
+                      business_name: b.business_name,
+                      whatsapp: b.whatsapp || b.phone,
+                      pendingAmount: b.due,
+                    })
+                  }
+                  className="touch-target w-full flex items-center justify-center gap-1.5 py-2 rounded-xl bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 text-xs font-semibold cursor-pointer"
+                >
+                  <MessageCircle className="w-4 h-4" /> Send Payment Reminder
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead>
               <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50 text-[11px] uppercase text-slate-500">
@@ -131,7 +171,21 @@ export function PaymentsPage({ onOpenWhatsApp }: { onOpenWhatsApp: (target: any)
         <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 font-semibold text-sm flex items-center gap-2">
           <IndianRupee className="w-4 h-4 text-indigo-500" /> Transaction History
         </div>
-        <div className="overflow-x-auto">
+        <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+          {payments.map((p) => (
+            <div key={p.id} className="p-4 flex items-center justify-between gap-3 text-xs">
+              <div className="min-w-0">
+                <div className="font-semibold text-sm truncate">{p.project_name}</div>
+                <div className="text-slate-500 truncate">{p.client_name} • {p.method || '—'} • {p.paid_on ? formatDate(p.paid_on) : 'Date unknown'}</div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="font-bold text-emerald-600 text-sm">{formatINR(p.amount)}</span>
+                <button onClick={() => handleDelete(p.id)} aria-label="Delete payment" className="touch-target p-2 text-rose-500 cursor-pointer flex items-center justify-center"><Trash2 className="w-4 h-4" /></button>
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead>
               <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50 text-[11px] uppercase text-slate-500">
@@ -163,60 +217,60 @@ export function PaymentsPage({ onOpenWhatsApp }: { onOpenWhatsApp: (target: any)
         </div>
       </div>
 
-      {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
-          <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="font-semibold text-base">Record Payment</h3>
-              <button onClick={() => setModalOpen(false)}><X className="w-4 h-4" /></button>
-            </div>
-            <form onSubmit={handleAdd} className="space-y-3 text-xs">
-              <div>
-                <label className="block font-medium mb-1">Project *</label>
-                <select required value={form.project_id} onChange={(e) => setForm({ ...form, project_id: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
-                  <option value="">-- Select Project --</option>
-                  {projects.map((p) => <option key={p.id} value={p.id}>{p.name} — {p.client_name} ({p.code})</option>)}
-                </select>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-medium mb-1">Amount (₹) *</label>
-                  <input type="number" required min={1} value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800" />
-                </div>
-                <div>
-                  <label className="block font-medium mb-1">Paid On</label>
-                  <input type="date" value={form.paid_on} onChange={(e) => setForm({ ...form, paid_on: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800" />
-                </div>
-                <div>
-                  <label className="block font-medium mb-1">Method</label>
-                  <select value={form.method} onChange={(e) => setForm({ ...form, method: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
-                    <option>UPI</option>
-                    <option>Bank Transfer</option>
-                    <option>Cash</option>
-                    <option>Cheque</option>
-                    <option>Other</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block font-medium mb-1">Kind</label>
-                  <select value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
-                    <option value="advance">advance</option>
-                    <option value="payment">payment</option>
-                  </select>
-                </div>
-              </div>
-              <div>
-                <label className="block font-medium mb-1">Note</label>
-                <input value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800" />
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setModalOpen(false)} className="px-4 py-2 text-slate-500">Cancel</button>
-                <button type="submit" className="px-4 py-2 rounded-lg bg-indigo-600 text-white font-semibold cursor-pointer">Save Payment</button>
-              </div>
-            </form>
+      <BottomSheet
+        open={modalOpen}
+        fullScreenMobile
+        onClose={() => setModalOpen(false)}
+        title="Record Payment"
+        footer={
+          <div className="flex gap-2">
+            <button type="button" onClick={() => setModalOpen(false)} className="touch-target flex-1 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-sm text-slate-600 cursor-pointer">Cancel</button>
+            <button type="submit" form="payment-modal-form" className="touch-target flex-1 py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-semibold cursor-pointer">Save Payment</button>
           </div>
-        </div>
-      )}
+        }
+      >
+        <form id="payment-modal-form" onSubmit={handleAdd} className="space-y-4 text-sm sm:text-xs">
+          <div>
+            <label className="block font-medium mb-1">Project *</label>
+            <select required value={form.project_id} onChange={(e) => setForm({ ...form, project_id: e.target.value })} className="w-full px-3 py-2.5 sm:py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
+              <option value="">-- Select Project --</option>
+              {projects.map((p) => <option key={p.id} value={p.id}>{p.name} — {p.client_name} ({p.code})</option>)}
+            </select>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block font-medium mb-1">Amount (₹) *</label>
+              <input type="number" inputMode="numeric" required min={1} value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} className="w-full px-3 py-2.5 sm:py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800" />
+            </div>
+            <div>
+              <label className="block font-medium mb-1">Paid On</label>
+              <input type="date" value={form.paid_on} onChange={(e) => setForm({ ...form, paid_on: e.target.value })} className="w-full px-3 py-2.5 sm:py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800" />
+            </div>
+            <div>
+              <label className="block font-medium mb-1">Method</label>
+              <select value={form.method} onChange={(e) => setForm({ ...form, method: e.target.value })} className="w-full px-3 py-2.5 sm:py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
+                <option>UPI</option>
+                <option>Bank Transfer</option>
+                <option>Cash</option>
+                <option>Cheque</option>
+                <option>Other</option>
+              </select>
+            </div>
+            <div>
+              <label className="block font-medium mb-1">Kind</label>
+              <select value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value })} className="w-full px-3 py-2.5 sm:py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
+                <option value="advance">advance</option>
+                <option value="payment">payment</option>
+              </select>
+            </div>
+          </div>
+          <div>
+            <label className="block font-medium mb-1">Note</label>
+            <input value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} className="w-full px-3 py-2.5 sm:py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800" />
+          </div>
+        </form>
+      </BottomSheet>
     </div>
+    </PullToRefresh>
   );
 }

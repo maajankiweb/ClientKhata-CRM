@@ -3,6 +3,7 @@ import cors from 'cors';
 import fs from 'node:fs';
 import path from 'node:path';
 import { db, ensureInitialized, isTurso, UPLOADS_DIR } from './db.js';
+import { requireAuth, type AuthRequest } from './auth.js';
 import authRoutes from './routes/auth.js';
 import clientRoutes from './routes/clients.js';
 import followupRoutes from './routes/followups.js';
@@ -29,8 +30,54 @@ import emailRoutes from './routes/email.js';
 
 export function createApp() {
   const app = express();
+  app.set('trust proxy', 1);
 
-  app.use(cors());
+  // Security headers (allow iframe embedding only on /lead-form)
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    if (req.path !== '/lead-form') {
+      res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    }
+    next();
+  });
+
+  // Restrict CORS to the app's own origin (plus Capacitor / local dev ports), except public lead form POST
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    if (req.path === '/api/public/lead') {
+      return cors()(req, res, next);
+    }
+    const configured = (process.env.ALLOWED_ORIGIN || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const reqHost = req.headers.host;
+    return cors({
+      credentials: true,
+      origin(origin, callback) {
+        if (!origin) return callback(null, true);
+        if (configured.includes(origin)) return callback(null, true);
+        if (
+          origin === 'capacitor://localhost' ||
+          origin === 'ionic://localhost' ||
+          origin === 'http://localhost' ||
+          origin === 'https://localhost' ||
+          origin === 'http://localhost:5173' ||
+          origin === 'https://localhost:5173'
+        ) {
+          return callback(null, true);
+        }
+        try {
+          const parsed = new URL(origin);
+          if (reqHost && parsed.host === reqHost) return callback(null, true);
+        } catch {
+          // invalid origin
+        }
+        return callback(new Error('Origin not allowed by CORS'));
+      },
+    })(req, res, next);
+  });
+
   app.use(express.json({ limit: '10mb' }));
   app.use(express.urlencoded({ extended: true }));
 
@@ -54,9 +101,19 @@ export function createApp() {
     next();
   });
 
-  // Serve uploaded files from local disk or Turso document_blobs
-  app.get('/data/files/:filename', async (req: Request, res: Response, next: NextFunction) => {
+  // Serve uploaded files only to authenticated workspace members of the owning agency
+  app.get('/data/files/:filename', requireAuth, async (req: AuthRequest, res: Response, next: NextFunction) => {
     const filename = path.basename(String(req.params.filename || ''));
+    const storedPath = `data/files/${filename}`;
+    const doc = await db.get<{ agency_id: number }>(
+      'SELECT agency_id FROM documents WHERE stored_path = ?',
+      storedPath
+    );
+    if (!doc || doc.agency_id !== req.user!.agency_id) {
+      res.status(404).json({ error: 'File not found' });
+      return;
+    }
+
     const localPath = path.join(UPLOADS_DIR, filename);
     if (fs.existsSync(localPath)) {
       res.sendFile(localPath);
@@ -65,7 +122,7 @@ export function createApp() {
     try {
       const blob = await db.get<{ mime_type?: string; data: Uint8Array | Buffer }>(
         'SELECT mime_type, data FROM document_blobs WHERE stored_path = ?',
-        `data/files/${filename}`
+        storedPath
       );
       if (!blob) {
         res.status(404).json({ error: 'File not found' });

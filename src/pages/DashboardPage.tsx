@@ -27,6 +27,7 @@ import {
 import { api } from '../lib/api';
 import { formatDate, formatINR, statusColor } from '../lib/format';
 import { BarChart, DonutChart } from '../components/Charts';
+import { CardSkeleton, PullToRefresh } from '../components/MobileUI';
 import type { NavKey } from '../components/Layout';
 
 interface DashboardPageProps {
@@ -53,13 +54,17 @@ export function DashboardPage({ onNavigate, onQuickAddClient, onOpenWhatsApp }: 
   const [draftLayout, setDraftLayout] = useState<DashboardLayoutConfig | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const load = () => {
-    Promise.all([
-      api('/api/dashboard/overview').then(setData),
-      api<{ layout: DashboardLayoutConfig }>('/api/dashboard/layout').then((r) => setLayout(r.layout)),
-    ])
-      .catch(() => {})
-      .finally(() => setLoading(false));
+  const load = async () => {
+    try {
+      await Promise.all([
+        api('/api/dashboard/overview').then(setData),
+        api<{ layout: DashboardLayoutConfig }>('/api/dashboard/layout').then((r) => setLayout(r.layout)),
+      ]);
+    } catch {
+      // ignore
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
@@ -67,7 +72,7 @@ export function DashboardPage({ onNavigate, onQuickAddClient, onOpenWhatsApp }: 
   }, []);
 
   if (loading) {
-    return <div className="py-16 text-center text-sm text-slate-500">Loading dashboard metrics...</div>;
+    return <CardSkeleton count={5} />;
   }
 
   const s = data?.stats || {};
@@ -332,41 +337,86 @@ export function DashboardPage({ onNavigate, onQuickAddClient, onOpenWhatsApp }: 
   };
 
   return (
+    <PullToRefresh onRefresh={load}>
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Business Overview</h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400">
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Business Overview</h1>
+          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
             Local-first company metrics from <code className="font-mono text-xs">data/crm.db</code>.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={onQuickAddClient}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm cursor-pointer"
+            className="touch-target hidden md:flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm cursor-pointer"
           >
             <Plus className="w-4 h-4" /> Add Client / Lead
           </button>
           <button
             onClick={() => onNavigate('followups')}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium cursor-pointer"
+            className="touch-target hidden md:flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium cursor-pointer"
           >
             <CalendarClock className="w-4 h-4 text-amber-500" /> Follow-ups
           </button>
           <button
             onClick={() => onNavigate('meetings')}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium cursor-pointer"
+            className="touch-target hidden md:flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium cursor-pointer"
           >
             <Handshake className="w-4 h-4 text-emerald-500" /> Log Meeting
           </button>
           <button
             onClick={openCustomize}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium cursor-pointer"
+            className="touch-target flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium cursor-pointer"
           >
             <SlidersHorizontal className="w-4 h-4 text-indigo-500" /> Customize
           </button>
         </div>
       </div>
+
+      {/* Today Screen on Mobile — first thing the user sees on phones */}
+      <section aria-label="Today Queue" className="md:hidden space-y-2.5">
+        <div className="flex items-center justify-between">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            Today at a Glance
+          </h2>
+          <span className="text-[11px] text-slate-400">{new Date().toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}</span>
+        </div>
+        <div className="grid grid-cols-2 gap-2.5">
+          <button
+            type="button"
+            onClick={() => onNavigate('followups')}
+            className="touch-target p-3.5 rounded-2xl bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 text-left cursor-pointer"
+          >
+            <div className="text-[11px] font-medium text-indigo-700 dark:text-indigo-300">Follow-ups due today</div>
+            <div className="text-2xl font-extrabold text-indigo-700 dark:text-indigo-200 mt-1">{s.followupsDueToday ?? 0}</div>
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('followups')}
+            className="touch-target p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-left cursor-pointer"
+          >
+            <div className="text-[11px] font-medium text-rose-700 dark:text-rose-300">Overdue</div>
+            <div className="text-2xl font-extrabold text-rose-700 dark:text-rose-200 mt-1">{s.overdueFollowups ?? 0}</div>
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('payments')}
+            className="touch-target p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-left cursor-pointer"
+          >
+            <div className="text-[11px] font-medium text-amber-700 dark:text-amber-300">Payments due</div>
+            <div className="text-xl font-extrabold text-amber-700 dark:text-amber-200 mt-1 truncate">{formatINR(s.pendingPayments)}</div>
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('tasks')}
+            className="touch-target p-3.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-left cursor-pointer"
+          >
+            <div className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300">Tasks ({s.overdueTasksCount ?? 0} overdue)</div>
+            <div className="text-2xl font-extrabold text-emerald-700 dark:text-emerald-200 mt-1">{s.myTasksCount ?? 0}</div>
+          </button>
+        </div>
+      </section>
 
       {s.totalClients === 0 && (
         <div className="p-5 rounded-2xl bg-indigo-50 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -483,5 +533,6 @@ export function DashboardPage({ onNavigate, onQuickAddClient, onOpenWhatsApp }: 
         </div>
       )}
     </div>
+    </PullToRefresh>
   );
 }

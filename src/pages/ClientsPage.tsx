@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Search, Plus, MessageCircle, Edit, Archive, Trash2, Download, Eye, ArrowUpDown } from 'lucide-react';
-import { api, getToken } from '../lib/api';
-import { CLIENT_SOURCES, formatINR, statusColor } from '../lib/format';
+import { Search, Plus, MessageCircle, Edit, Archive, Trash2, Download, Eye, ArrowUpDown, Phone, SlidersHorizontal, CalendarClock } from 'lucide-react';
+import { api } from '../lib/api';
+import { CLIENT_SOURCES, formatDate, formatINR, statusColor } from '../lib/format';
 import { parseCustomData, useMetadata } from '../context/MetadataContext';
+import { BottomSheet, CardSkeleton, PullToRefresh } from '../components/MobileUI';
 import type { Client, StatusItem } from '../types';
 
 interface ClientsPageProps {
@@ -27,13 +28,14 @@ export function ClientsPage({ onOpenProfile, onAddClient, onEditClient, onOpenWh
   const [sortBy, setSortBy] = useState<'id' | 'name' | 'total_budget' | 'total_due'>('id');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
   const [page, setPage] = useState(1);
+  const [filterSheetOpen, setFilterSheetOpen] = useState(false);
   const pageSize = 10;
 
   useEffect(() => {
     api<{ statuses: StatusItem[] }>('/api/clients/statuses').then((r) => setStatuses(r.statuses)).catch(() => {});
   }, []);
 
-  const load = () => {
+  const load = async () => {
     setLoading(true);
     const params = new URLSearchParams({
       search,
@@ -41,10 +43,14 @@ export function ClientsPage({ onOpenProfile, onAddClient, onEditClient, onOpenWh
       source,
       archived: showArchived ? '1' : '0',
     });
-    api<{ clients: Client[] }>(`/api/clients?${params.toString()}`)
-      .then((res) => setClients(res.clients))
-      .catch(() => {})
-      .finally(() => setLoading(false));
+    try {
+      const res = await api<{ clients: Client[] }>(`/api/clients?${params.toString()}`);
+      setClients(res.clients);
+    } catch {
+      // ignore
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
@@ -119,32 +125,40 @@ export function ClientsPage({ onOpenProfile, onAddClient, onEditClient, onOpenWh
   };
 
   const handleExport = (fmt: 'xlsx' | 'csv') => {
-    window.open(`/api/data/export/clients?format=${fmt}&token=${getToken()}`, '_blank');
+    window.open(`/api/data/export/clients?format=${fmt}`, '_blank');
   };
 
+  const activeFilterCount =
+    (statusId ? 1 : 0) +
+    (source ? 1 : 0) +
+    (showArchived ? 1 : 0) +
+    Object.values(customFilters).filter(Boolean).length;
+
   return (
+    <PullToRefresh onRefresh={load}>
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Client Management CMS</h1>
-          <p className="text-sm text-slate-500">All clients, leads, projects, and financial balances.</p>
+          <h1 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white">Client Management CMS</h1>
+          <p className="text-xs sm:text-sm text-slate-500">All clients, leads, projects, and financial balances.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <button onClick={() => handleExport('xlsx')} className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium cursor-pointer">
-            <Download className="w-3.5 h-3.5" /> Export Excel
+          <button onClick={() => handleExport('xlsx')} className="touch-target flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium cursor-pointer">
+            <Download className="w-3.5 h-3.5" /> Excel
           </button>
-          <button onClick={() => handleExport('csv')} className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium cursor-pointer">
+          <button onClick={() => handleExport('csv')} className="touch-target flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium cursor-pointer">
             <Download className="w-3.5 h-3.5" /> CSV
           </button>
-          <button onClick={onAddClient} className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold cursor-pointer">
+          <button onClick={onAddClient} className="touch-target flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold cursor-pointer">
             <Plus className="w-4 h-4" /> Add Client
           </button>
         </div>
       </div>
 
-      <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex flex-wrap items-center gap-3">
-        <div className="relative flex-1 min-w-[200px]">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+      {/* Search + Mobile Filter Trigger / Desktop Inline Filters */}
+      <div className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex flex-wrap items-center gap-2.5">
+        <div className="relative flex-1 min-w-[180px]">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
           <input
             value={search}
             onChange={(e) => {
@@ -152,10 +166,23 @@ export function ClientsPage({ onOpenProfile, onAddClient, onEditClient, onOpenWh
               setPage(1);
             }}
             placeholder="Search by name, code, phone, city..."
-            className="w-full pl-9 pr-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs outline-none focus:border-indigo-500"
+            className="w-full min-h-[44px] md:min-h-[38px] pl-9 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-base sm:text-xs outline-none focus:border-indigo-500"
           />
         </div>
 
+        <button
+          type="button"
+          onClick={() => setFilterSheetOpen(true)}
+          className="md:hidden touch-target flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold cursor-pointer"
+        >
+          <SlidersHorizontal className="w-4 h-4 text-indigo-600" />
+          Filters
+          {activeFilterCount > 0 && (
+            <span className="px-1.5 py-0.5 rounded-full bg-indigo-600 text-white text-[10px]">{activeFilterCount}</span>
+          )}
+        </button>
+
+        <div className="hidden md:flex flex-wrap items-center gap-2.5">
         <select value={statusId} onChange={(e) => setStatusId(e.target.value)} className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs">
           <option value="">All Statuses</option>
           {statuses.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
@@ -203,6 +230,7 @@ export function ClientsPage({ onOpenProfile, onAddClient, onEditClient, onOpenWh
             />
           )
         )}
+        </div>
       </div>
 
       {selectedIds.length > 0 && (
@@ -218,7 +246,103 @@ export function ClientsPage({ onOpenProfile, onAddClient, onEditClient, onOpenWh
         </div>
       )}
 
-      <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden">
+      {/* Mobile (<768px) Stacked Client Cards */}
+      <div className="md:hidden space-y-3">
+        {loading ? (
+          <CardSkeleton count={4} />
+        ) : paged.length === 0 ? (
+          <div className="p-8 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-center text-sm text-slate-400">
+            No clients found.
+          </div>
+        ) : (
+          paged.map((c) => {
+            const dial = (c.phone || c.whatsapp || '').replace(/[^\d+]/g, '');
+            const wa = (c.whatsapp || c.phone || '').trim();
+            return (
+              <div
+                key={c.id}
+                className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs space-y-3"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <button type="button" onClick={() => onOpenProfile(c.id)} className="text-left min-w-0 flex-1 cursor-pointer">
+                    <div className="text-base font-bold text-slate-900 dark:text-white truncate">{c.name}</div>
+                    <div className="text-xs text-slate-500 truncate">
+                      {c.code} {c.business_name ? `• ${c.business_name}` : ''}{c.city ? ` • ${c.city}` : ''}
+                    </div>
+                  </button>
+                  <span className={`px-2.5 py-1 text-[11px] font-semibold rounded-full border shrink-0 ${statusColor(c.status_name)}`}>
+                    {c.status_name}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 text-xs bg-slate-50 dark:bg-slate-800/60 rounded-xl p-2.5">
+                  <div>
+                    <div className="text-[11px] text-slate-400">Due Amount</div>
+                    <div className={`font-bold ${Number(c.total_due || 0) > 0 ? 'text-rose-600' : 'text-slate-700 dark:text-slate-200'}`}>
+                      {formatINR(c.total_due)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] text-slate-400">Next Follow-up</div>
+                    <div className="font-medium flex items-center gap-1 text-slate-700 dark:text-slate-200">
+                      <CalendarClock className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                      {c.next_followup_date ? formatDate(c.next_followup_date) : 'None'}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  {dial && (
+                    <a
+                      href={`tel:${dial}`}
+                      className="touch-target flex-1 min-w-[90px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 text-xs font-semibold"
+                    >
+                      <Phone className="w-4 h-4" /> Call
+                    </a>
+                  )}
+                  {wa && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenWhatsApp(c)}
+                      className="touch-target flex-1 min-w-[110px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 text-xs font-semibold cursor-pointer"
+                    >
+                      <MessageCircle className="w-4 h-4" /> WhatsApp
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onOpenProfile(c.id)}
+                    aria-label="Open profile"
+                    className="touch-target px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium cursor-pointer flex items-center gap-1"
+                  >
+                    <Eye className="w-4 h-4" /> View
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onEditClient(c)}
+                    aria-label="Edit client"
+                    className="touch-target px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium cursor-pointer flex items-center gap-1"
+                  >
+                    <Edit className="w-4 h-4" /> Edit
+                  </button>
+                </div>
+              </div>
+            );
+          })
+        )}
+
+        <div className="px-4 py-3 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-between text-xs text-slate-500">
+          <span>{paged.length} of {sorted.length}</span>
+          <div className="flex items-center gap-2">
+            <button disabled={page <= 1} onClick={() => setPage((p) => p - 1)} className="touch-target px-3 py-1.5 rounded-xl border disabled:opacity-40 cursor-pointer">Prev</button>
+            <span>{page}/{totalPages}</span>
+            <button disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)} className="touch-target px-3 py-1.5 rounded-xl border disabled:opacity-40 cursor-pointer">Next</button>
+          </div>
+        </div>
+      </div>
+
+      {/* Desktop / Tablet Table */}
+      <div className="hidden md:block rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
@@ -331,6 +455,89 @@ export function ClientsPage({ onOpenProfile, onAddClient, onEditClient, onOpenWh
           </div>
         </div>
       </div>
+
+      {/* Mobile Filter Bottom Sheet */}
+      <BottomSheet
+        open={filterSheetOpen}
+        onClose={() => setFilterSheetOpen(false)}
+        title="Filter & Sort Clients"
+        footer={
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setStatusId('');
+                setSource('');
+                setShowArchived(false);
+                setCustomFilters({});
+                setPage(1);
+              }}
+              className="touch-target flex-1 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-medium cursor-pointer"
+            >
+              Reset
+            </button>
+            <button
+              type="button"
+              onClick={() => setFilterSheetOpen(false)}
+              className="touch-target flex-1 py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-semibold cursor-pointer"
+            >
+              Apply Filters
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-4 text-sm">
+          <div>
+            <label className="block text-xs font-medium text-slate-500 mb-1">Status</label>
+            <select
+              value={statusId}
+              onChange={(e) => { setStatusId(e.target.value); setPage(1); }}
+              className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+            >
+              <option value="">All Statuses</option>
+              {statuses.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-500 mb-1">Lead Source</label>
+            <select
+              value={source}
+              onChange={(e) => { setSource(e.target.value); setPage(1); }}
+              className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+            >
+              <option value="">All Sources</option>
+              {CLIENT_SOURCES.map((s) => <option key={s} value={s}>{s}</option>)}
+            </select>
+          </div>
+          <label className="touch-target flex items-center gap-2.5 text-sm cursor-pointer">
+            <input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} className="w-4 h-4" />
+            Show Archived Clients
+          </label>
+          {filterCustomFields.map((cf) => (
+            <div key={cf.name}>
+              <label className="block text-xs font-medium text-slate-500 mb-1">{cf.label}</label>
+              {cf.type === 'select' ? (
+                <select
+                  value={customFilters[cf.name] || ''}
+                  onChange={(e) => { setCustomFilters((p) => ({ ...p, [cf.name]: e.target.value })); setPage(1); }}
+                  className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                >
+                  <option value="">All {cf.label}</option>
+                  {(cf.options || []).map((opt) => <option key={opt} value={opt}>{opt}</option>)}
+                </select>
+              ) : (
+                <input
+                  value={customFilters[cf.name] || ''}
+                  onChange={(e) => { setCustomFilters((p) => ({ ...p, [cf.name]: e.target.value })); setPage(1); }}
+                  placeholder={`Filter ${cf.label}...`}
+                  className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                />
+              )}
+            </div>
+          ))}
+        </div>
+      </BottomSheet>
     </div>
+    </PullToRefresh>
   );
 }

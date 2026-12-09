@@ -129,6 +129,52 @@ ClientKhata runs 100% locally with `data/crm.db` by default, and also includes b
 
 ---
 
+## Mobile App (PWA), Local HTTPS & Phone Access
+
+ClientKhata works as a mobile-first **Progressive Web App (PWA)** and optional native **Capacitor** shell while keeping all data local-first.
+
+### 1. Install ClientKhata on Your Phone (PWA)
+- **Android (Chrome / Edge):** Open ClientKhata over HTTPS and tap **Install App** on the banner or choose **⋮ → Install app**.
+- **iPhone / iPad (Safari):** Open ClientKhata over HTTPS, tap the **Share** icon, and choose **Add to Home Screen**.
+- **Offline Behavior:** Static assets and the app shell load from the versioned Service Worker (`public/sw.js`). When the server is unreachable, an **Offline** banner appears and active-session views remain readable in read-only mode without persisting sensitive API secrets after your session ends. When an update is available, tap **Refresh** on the update bar.
+
+### 2. Serve Over Local HTTPS (`mkcert`) for Phone PWA Install
+Browsers require HTTPS to install PWAs on non-localhost devices:
+
+```bash
+# Install mkcert (e.g. winget install FiloSottile.mkcert / brew install mkcert)
+npm run setup:https
+npm run build
+npm start
+```
+
+This creates local trusted certs in `certs/localhost.pem` and `certs/localhost-key.pem` (gitignored) covering `localhost` and your LAN IPv4 addresses. `server/index.ts` automatically starts HTTPS when those files exist.
+
+### 3. Private Remote Access via Tailscale (Recommended over Port Forwarding)
+To reach your home or office computer securely from your phone anywhere without opening router ports or exposing ClientKhata to the public internet:
+
+1. Install [Tailscale](https://tailscale.com/) on both your host PC and phone.
+2. Keep ClientKhata bound to `127.0.0.1` (default) and run:
+   ```bash
+   tailscale serve https / http://127.0.0.1:3001
+   ```
+3. Open your private `https://<machine-name>.<tailnet>.ts.net` URL on your phone — authenticated end-to-end with WireGuard encryption and valid HTTPS for PWA installation.
+4. *(Optional LAN Wi-Fi Mode)* You can opt into LAN binding (`0.0.0.0`) inside **Settings → Phone Access & Network Security**, which displays a security warning and your LAN URL. **Never expose your local SQLite server directly to the public internet.**
+
+### 4. Phase 2: Native Packaging (Capacitor Android & iOS) + Portable Backup
+Wrap the exact same React UI with Capacitor (`capacitor.config.ts`, `src/lib/nativeSqlite.ts`):
+
+```bash
+npm run build
+npx cap add android   # or ios on macOS
+npm run cap:sync
+npm run cap:open:android
+```
+
+Use **Settings → Desktop ↔ Phone Portable Exchange** (`clientkhata-portable-YYYY-MM-DD.json`) to export/import agency records between desktop and phone offline without any cloud sync.
+
+---
+
 ## Contributing, License & FAQ
 
 ### Contributing

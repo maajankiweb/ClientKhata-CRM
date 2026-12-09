@@ -34,8 +34,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     api<{ user: User }>('/api/auth/me')
       .then((res) => setUser(res.user))
       .catch(() => {
-        setToken(null);
-        setUser(null);
+        // api() already clears token and dispatches unauthorized on HTTP 401; preserve session if offline
       })
       .finally(() => setLoading(false));
 

@@ -1,10 +1,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
+import { FeedbackProvider } from './context/FeedbackContext';
 import { MetadataProvider } from './context/MetadataContext';
 import { Layout, type NavKey } from './components/Layout';
 import { ClientFormModal } from './components/ClientFormModal';
 import { WhatsAppModal } from './components/WhatsAppModal';
+import { LandingPage } from './pages/LandingPage';
 import { LoginPage, type AuthViewMode } from './pages/LoginPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { ClientsPage } from './pages/ClientsPage';
@@ -82,6 +84,10 @@ function AppContent() {
   // Dynamic browser page title
   useEffect(() => {
     if (!user) {
+      if (pathname === '/' || pathname === '') {
+        document.title = 'ClientKhata — Local-First Mobile CRM & Agency Accounting';
+        return;
+      }
       const authTitleMap: Record<AuthViewMode, string> = {
         login: 'Sign In',
         register: 'Create Agency Account',
@@ -94,7 +100,7 @@ function AppContent() {
     const pageTitle = ROUTE_DEFS[activePage]?.title || 'Dashboard';
     const agencyLabel = user.agency_name ? `${user.agency_name} — ` : '';
     document.title = `${pageTitle} | ${agencyLabel}ClientKhata CRM`;
-  }, [user, activePage, authMode]);
+  }, [user, activePage, authMode, pathname]);
 
   if (loading) {
     return (
@@ -105,6 +111,9 @@ function AppContent() {
   }
 
   if (!user) {
+    if (pathname === '/' || pathname === '') {
+      return <LandingPage onNavigate={(path) => navigateUrl(path)} />;
+    }
     return <LoginPage mode={authMode} onNavigate={(path) => navigateUrl(path)} />;
   }
 
@@ -146,6 +155,7 @@ function AppContent() {
       notificationVersion={notificationVersion}
       onNavigate={navigate}
       onQuickAddClient={openAddClient}
+      onDataCreated={() => setRefreshKey((k) => k + 1)}
     >
       {activePage === 'dashboard' && (
         <DashboardPage onNavigate={navigate} onQuickAddClient={openAddClient} onOpenWhatsApp={openWhatsApp} />
@@ -236,11 +246,13 @@ function AppContent() {
 export default function App() {
   return (
     <ThemeProvider>
-      <AuthProvider>
-        <MetadataProvider>
-          <AppContent />
-        </MetadataProvider>
-      </AuthProvider>
+      <FeedbackProvider>
+        <AuthProvider>
+          <MetadataProvider>
+            <AppContent />
+          </MetadataProvider>
+        </AuthProvider>
+      </FeedbackProvider>
     </ThemeProvider>
   );
 }

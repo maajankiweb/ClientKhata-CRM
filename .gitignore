@@ -23,6 +23,9 @@ uploads/
 .env
 .env.*
 !.env.example
+certs/
+android/
+ios/
 
 # Logs & OS files
 *.log

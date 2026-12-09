@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { FileSpreadsheet, Plus, Download, MessageCircle, Copy, Check, Trash2, X } from 'lucide-react';
-import { api, getToken } from '../lib/api';
+import { api } from '../lib/api';
 import { formatDate, formatINR, statusColor } from '../lib/format';
 import { useMetadata } from '../context/MetadataContext';
 import type { Client, InvoiceLineItem, InvoiceRecord, Project, ServiceItem } from '../types';
@@ -252,7 +252,7 @@ export function InvoicesPage({ onOpenWhatsApp }: { onOpenWhatsApp: (target: any)
                         Message
                       </button>
                       <a
-                        href={`/api/invoices/${inv.id}/pdf?token=${getToken()}`}
+                        href={`/api/invoices/${inv.id}/pdf`}
                         target="_blank"
                         rel="noreferrer"
                         className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-indigo-50 text-indigo-600 dark:bg-indigo-950/50 text-[11px] font-medium"
@@ -437,7 +437,7 @@ export function InvoicesPage({ onOpenWhatsApp }: { onOpenWhatsApp: (target: any)
             />
             <div className="flex flex-wrap justify-between gap-2">
               <a
-                href={`/api/invoices/${messageModal.id}/pdf?token=${getToken()}`}
+                href={`/api/invoices/${messageModal.id}/pdf`}
                 target="_blank"
                 rel="noreferrer"
                 className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 font-medium"

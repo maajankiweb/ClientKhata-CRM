@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { Bell, Check, CheckCheck, Database, Download, ExternalLink, KeyRound, Plus, Trash2, Upload, UserCog, Sliders } from 'lucide-react';
-import { api, getToken } from '../lib/api';
+import { Bell, Check, CheckCheck, Database, Download, ExternalLink, KeyRound, Plus, ShieldCheck, Smartphone, Trash2, Upload, UserCog, Sliders } from 'lucide-react';
+import { api } from '../lib/api';
 import { formatDate, formatINR } from '../lib/format';
 import { BarChart, DonutChart } from '../components/Charts';
 import { SavedReportsBuilder } from '../components/SavedReportsBuilder';
 import { useMetadata } from '../context/MetadataContext';
 import { useAuth } from '../context/AuthContext';
+import { useTheme } from '../context/ThemeContext';
+import { PwaInstallBanner } from '../components/MobileUI';
 import type { MetadataFieldType, NotificationItem, StatusItem, User } from '../types';
 
 export function TeamPage() {
@@ -376,13 +378,23 @@ export function NotificationsPage({
 
 export function SettingsPage() {
   const { entities, refreshMetadata } = useMetadata();
+  const { preference, setPreference } = useTheme();
   const [settings, setSettings] = useState<Record<string, string>>({});
   const [statuses, setStatuses] = useState<StatusItem[]>([]);
+  const [network, setNetwork] = useState<{
+    lanAccessEnabled: boolean;
+    bindHost: string;
+    lanUrls: string[];
+    httpsReady: boolean;
+  } | null>(null);
+  const [netMsg, setNetMsg] = useState('');
   const [newStatus, setNewStatus] = useState('');
   const [importFile, setImportFile] = useState<File | null>(null);
   const [importResult, setImportResult] = useState('');
   const [restoreFile, setRestoreFile] = useState<File | null>(null);
   const [restoreResult, setRestoreResult] = useState('');
+  const [portableFile, setPortableFile] = useState<File | null>(null);
+  const [portableResult, setPortableResult] = useState('');
   const [savedMsg, setSavedMsg] = useState('');
   const [smtpTestMsg, setSmtpTestMsg] = useState('');
 
@@ -405,12 +417,40 @@ export function SettingsPage() {
   });
 
   const load = () => {
-    api<{ settings: Record<string, string>; statuses: StatusItem[] }>('/api/settings')
+    api<{ settings: Record<string, string>; statuses: StatusItem[]; network?: any }>('/api/settings')
       .then((r) => {
         setSettings(r.settings);
         setStatuses(r.statuses);
+        if (r.network) setNetwork(r.network);
       })
       .catch(() => {});
+  };
+
+  const toggleLanAccess = async (enabled: boolean) => {
+    setNetMsg('');
+    try {
+      const res = await api<{ lanAccessEnabled: boolean; message: string }>('/api/settings/network', {
+        method: 'PUT',
+        body: JSON.stringify({ lanAccessEnabled: enabled }),
+      });
+      setNetMsg(res.message);
+      load();
+    } catch (err: any) {
+      setNetMsg(err.message || 'Failed to update LAN access setting');
+    }
+  };
+
+  const handlePortableImport = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!portableFile) return;
+    const fd = new FormData();
+    fd.append('file', portableFile);
+    const res = await api<{ importedClients: number; skippedClients: number }>('/api/settings/portable-import', {
+      method: 'POST',
+      body: fd,
+    });
+    setPortableResult(`Imported ${res.importedClients} clients (skipped ${res.skippedClients} existing).`);
+    setPortableFile(null);
   };
 
   useEffect(() => {
@@ -753,13 +793,13 @@ export function SettingsPage() {
             <p className="text-slate-500 mt-1">All data lives locally in <code className="font-mono">data/crm.db</code>.</p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <a href={`/api/settings/backup?token=${getToken()}`} className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 text-white font-semibold">
-              <Database className="w-3.5 h-3.5" /> Backup Now (.db)
+            <a href="/api/settings/backup" className="touch-target flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 text-white font-semibold">
+              <Database className="w-3.5 h-3.5" /> Backup Now
             </a>
-            <a href={`/api/data/export/clients?format=xlsx&token=${getToken()}`} className="flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-medium">
+            <a href="/api/data/export/clients?format=xlsx" className="touch-target flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-medium">
               <Download className="w-3.5 h-3.5" /> Export Excel
             </a>
-            <a href={`/api/data/export/clients?format=csv&token=${getToken()}`} className="flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-medium">
+            <a href="/api/data/export/clients?format=csv" className="touch-target flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-medium">
               <Download className="w-3.5 h-3.5" /> Export CSV
             </a>
           </div>
@@ -770,6 +810,105 @@ export function SettingsPage() {
             <div>
               <button type="submit" disabled={!restoreFile} className="px-4 py-2 rounded-xl bg-amber-600 text-white font-semibold cursor-pointer disabled:opacity-50">
                 Restore Database
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      {/* Phone Access Security, LAN Opt-In, Theme & Portable Device Sync */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-4 text-xs">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-indigo-500" /> Phone Access & Network Security
+              </h2>
+              <p className="text-slate-500 mt-0.5">
+                Current bind: <code className="font-mono font-semibold">{network?.bindHost || '127.0.0.1'}</code> • HTTPS (mkcert):{' '}
+                <strong className={network?.httpsReady ? 'text-emerald-600' : 'text-amber-600'}>
+                  {network?.httpsReady ? 'Enabled' : 'Not configured'}
+                </strong>
+              </p>
+            </div>
+          </div>
+
+          <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200 space-y-1">
+            <div className="font-semibold">Security Warning for LAN Binding</div>
+            <p>
+              By default ClientKhata binds only to <code className="font-mono">127.0.0.1</code> (localhost). Enabling LAN access (<code className="font-mono">0.0.0.0</code>) makes the CRM reachable on your Wi-Fi network. Always run <code className="font-mono">npm run setup:https</code> (mkcert) or connect over <strong>Tailscale</strong>, and never expose this port to the public internet.
+            </p>
+          </div>
+
+          <div className="flex items-center justify-between gap-3 pt-1">
+            <span className="font-semibold text-slate-700 dark:text-slate-200">Allow LAN Access (Opt-in 0.0.0.0)</span>
+            <button
+              type="button"
+              onClick={() => toggleLanAccess(!network?.lanAccessEnabled)}
+              className={`touch-target px-4 py-2 rounded-xl font-semibold cursor-pointer ${
+                network?.lanAccessEnabled
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700'
+              }`}
+            >
+              {network?.lanAccessEnabled ? 'LAN Enabled' : 'Localhost Only'}
+            </button>
+          </div>
+          {netMsg && <div className="text-indigo-600 font-medium">{netMsg}</div>}
+          {network?.lanUrls && network.lanUrls.length > 0 && (
+            <div className="text-[11px] text-slate-500">
+              Detected LAN address(es): {network.lanUrls.map((u) => <code key={u} className="font-mono mr-2">{u}</code>)}
+            </div>
+          )}
+
+          <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+            <span className="font-semibold">Theme Mode</span>
+            <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-700 p-0.5">
+              {(['system', 'light', 'dark'] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setPreference(m)}
+                  className={`px-3 py-1.5 rounded-lg capitalize cursor-pointer ${
+                    preference === m ? 'bg-indigo-600 text-white font-semibold' : 'text-slate-500'
+                  }`}
+                >
+                  {m}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-4 text-xs">
+          <div>
+            <h2 className="text-sm font-semibold flex items-center gap-2">
+              <Smartphone className="w-4 h-4 text-indigo-500" /> Desktop ↔ Phone Portable Exchange (Phase 2)
+            </h2>
+            <p className="text-slate-500 mt-1">
+              Exchange JSON snapshots cleanly between desktop SQLite, PWA, and Capacitor Android/iOS without cloud sync.
+            </p>
+          </div>
+          <PwaInstallBanner compact />
+          <div className="flex flex-wrap gap-2">
+            <a
+              href="/api/settings/portable-export"
+              className="touch-target flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 text-white font-semibold"
+            >
+              <Download className="w-3.5 h-3.5" /> Export Portable Backup (.json)
+            </a>
+          </div>
+          <form onSubmit={handlePortableImport} className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
+            <div className="font-medium">Import Portable Backup (.json)</div>
+            <input type="file" accept=".json,application/json" onChange={(e) => setPortableFile(e.target.files?.[0] || null)} />
+            {portableResult && <div className="text-emerald-600 font-medium">{portableResult}</div>}
+            <div>
+              <button
+                type="submit"
+                disabled={!portableFile}
+                className="touch-target px-4 py-2 rounded-xl bg-slate-900 dark:bg-indigo-600 text-white font-semibold cursor-pointer disabled:opacity-50"
+              >
+                Import Portable JSON
               </button>
             </div>
           </form>

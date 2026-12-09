@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, type Request, type Response } from 'express';
 import crypto from 'node:crypto';
 import nodemailer from 'nodemailer';
 import { db, hashPassword, isServerless, normalizePhone, verifyPassword } from '../db.js';
@@ -6,6 +6,64 @@ import { createSession, requireAuth, requireRole, type AuthRequest, type Role } 
 
 const router = Router();
 const ALLOWED_ROLES: Role[] = ['admin', 'manager', 'member', 'viewer'];
+const SESSION_COOKIE = 'ck_session';
+
+// Sliding-window rate limit for auth attempts (10 attempts / 15 min per IP+bucket)
+const authAttempts = new Map<string, { count: number; resetAt: number }>();
+
+function getClientIp(req: Request): string {
+  return String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'local')
+    .split(',')[0]
+    .trim();
+}
+
+function checkAuthRateLimit(req: Request, bucket: string, maxAttempts = 10): { ok: boolean; retryMinutes: number } {
+  const key = `${bucket}:${getClientIp(req)}`;
+  const now = Date.now();
+  const entry = authAttempts.get(key);
+  if (!entry || entry.resetAt <= now) {
+    authAttempts.set(key, { count: 1, resetAt: now + 15 * 60 * 1000 });
+    return { ok: true, retryMinutes: 0 };
+  }
+  if (entry.count >= maxAttempts) {
+    const retryMinutes = Math.max(1, Math.ceil((entry.resetAt - now) / 60000));
+    return { ok: false, retryMinutes };
+  }
+  entry.count += 1;
+  return { ok: true, retryMinutes: 0 };
+}
+
+function resetAuthRateLimit(req: Request, bucket: string) {
+  authAttempts.delete(`${bucket}:${getClientIp(req)}`);
+}
+
+function isSecureRequest(req: Request): boolean {
+  return Boolean(
+    req.secure ||
+      req.headers['x-forwarded-proto'] === 'https' ||
+      process.env.HTTPS === 'true' ||
+      process.env.VERCEL === '1'
+  );
+}
+
+function setSessionCookie(req: Request, res: Response, token: string) {
+  res.cookie(SESSION_COOKIE, token, {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: isSecureRequest(req),
+    path: '/',
+    maxAge: 7 * 24 * 60 * 60 * 1000,
+  });
+}
+
+function clearSessionCookie(req: Request, res: Response) {
+  res.clearCookie(SESSION_COOKIE, {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: isSecureRequest(req),
+    path: '/',
+  });
+}
 
 async function seedAgencyDefaults(agencyId: number, agencyName: string) {
   await db.run(
@@ -47,6 +105,11 @@ async function seedAgencyDefaults(agencyId: number, agencyName: string) {
 }
 
 router.post('/register', async (req, res) => {
+  const rl = checkAuthRateLimit(req, 'register', 8);
+  if (!rl.ok) {
+    res.status(429).json({ error: `Too many signup attempts. Please wait ${rl.retryMinutes} minute(s) and try again.` });
+    return;
+  }
   const b = req.body || {};
   const agencyName = String(b.agency_name || '').trim();
   const ownerName = String(b.owner_name || '').trim();
@@ -147,6 +210,7 @@ router.post('/register', async (req, res) => {
   await seedAgencyDefaults(created.agencyId, agencyName);
 
   const token = await createSession(created.userId, created.agencyId);
+  setSessionCookie(req, res, token);
   res.status(201).json({
     token,
     user: {
@@ -162,6 +226,12 @@ router.post('/register', async (req, res) => {
 });
 
 router.post('/login', async (req, res) => {
+  const rl = checkAuthRateLimit(req, 'login', 10);
+  if (!rl.ok) {
+    res.status(429).json({ error: `Too many login attempts. Please try again in ${rl.retryMinutes} minute(s).` });
+    return;
+  }
+
   const { email, password } = req.body || {};
   if (!email || !password) {
     res.status(400).json({ error: 'Email and password are required' });
@@ -180,7 +250,9 @@ router.post('/login', async (req, res) => {
     return;
   }
 
+  resetAuthRateLimit(req, 'login');
   const token = await createSession(user.id, user.agency_id);
+  setSessionCookie(req, res, token);
   res.json({
     token,
     user: {
@@ -195,11 +267,17 @@ router.post('/login', async (req, res) => {
   });
 });
 
-router.post('/logout', (_req, res) => {
+router.post('/logout', (req, res) => {
+  clearSessionCookie(req, res);
   res.json({ ok: true });
 });
 
 router.post('/forgot-password', async (req, res) => {
+  const rl = checkAuthRateLimit(req, 'forgot', 6);
+  if (!rl.ok) {
+    res.status(429).json({ error: `Too many reset requests. Please try again in ${rl.retryMinutes} minute(s).` });
+    return;
+  }
   const email = String(req.body?.email || '').trim().toLowerCase();
   if (!email) {
     res.status(400).json({ error: 'Email address is required' });

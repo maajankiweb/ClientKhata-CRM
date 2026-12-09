@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Calendar, Kanban, List, Plus, X, Edit, Search } from 'lucide-react';
+import { Calendar, Kanban, List, Plus, Edit, Search } from 'lucide-react';
 import { api } from '../lib/api';
 import { formatDate, formatINR, PROJECT_STATUSES, statusColor } from '../lib/format';
 import { parseCustomData, useMetadata } from '../context/MetadataContext';
 import { MetadataCustomFields } from '../components/MetadataCustomFields';
+import { BottomSheet, PullToRefresh } from '../components/MobileUI';
 import type { Client, Project } from '../types';
 
 export function ProjectsPage() {
@@ -28,9 +29,11 @@ export function ProjectsPage() {
   });
   const [customValues, setCustomValues] = useState<Record<string, any>>({});
 
-  const load = () => {
-    api<{ projects: Project[] }>('/api/projects').then((r) => setProjects(r.projects)).catch(() => {});
-    api<{ clients: Client[] }>('/api/clients').then((r) => setClients(r.clients)).catch(() => {});
+  const load = async () => {
+    await Promise.all([
+      api<{ projects: Project[] }>('/api/projects').then((r) => setProjects(r.projects)),
+      api<{ clients: Client[] }>('/api/clients').then((r) => setClients(r.clients)),
+    ]).catch(() => {});
   };
 
   useEffect(() => {
@@ -115,6 +118,7 @@ export function ProjectsPage() {
   };
 
   return (
+    <PullToRefresh onRefresh={load}>
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
@@ -186,11 +190,11 @@ export function ProjectsPage() {
       </div>
 
       {view === 'kanban' && (
-        <div className="flex gap-4 overflow-x-auto pb-4">
+        <div className="flex gap-4 overflow-x-auto pb-4 snap-x snap-mandatory touch-pan-x">
           {PROJECT_STATUSES.map((st) => {
             const colItems = filteredProjects.filter((p) => p.status === st);
             return (
-              <div key={st} className="w-72 shrink-0 rounded-2xl bg-slate-100/80 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 p-3 space-y-3">
+              <div key={st} className="w-[84vw] sm:w-72 snap-center shrink-0 rounded-2xl bg-slate-100/80 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 p-3 space-y-3">
                 <div className="flex items-center justify-between px-1">
                   <span className="text-xs font-semibold">{st}</span>
                   <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-white dark:bg-slate-800">{colItems.length}</span>
@@ -225,7 +229,40 @@ export function ProjectsPage() {
       )}
 
       {view === 'list' && (
-        <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-x-auto">
+        <>
+          <div className="md:hidden space-y-3">
+            {filteredProjects.length === 0 ? (
+              <div className="p-8 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-center text-sm text-slate-400">
+                No projects found.
+              </div>
+            ) : (
+              filteredProjects.map((p) => (
+                <div key={p.id} className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-2.5 text-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-sm font-bold text-slate-900 dark:text-white truncate">{p.name}</div>
+                      <div className="text-slate-500">{p.client_name} • {p.code}</div>
+                    </div>
+                    <button onClick={() => openEdit(p)} className="touch-target px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium cursor-pointer flex items-center gap-1">
+                      <Edit className="w-3.5 h-3.5" /> Edit
+                    </button>
+                  </div>
+                  <div className="w-full h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                    <div className="h-full bg-indigo-600" style={{ width: `${p.progress}%` }} />
+                  </div>
+                  <div className="flex items-center justify-between text-slate-600 dark:text-slate-300">
+                    <span>Budget: <strong>{formatINR(p.budget)}</strong></span>
+                    <span>Due: {formatDate(p.deadline)}</span>
+                  </div>
+                  <select value={p.status} onChange={(e) => updateStatus(p.id, e.target.value)} className={`w-full min-h-[40px] px-3 py-2 rounded-xl text-xs font-semibold border ${statusColor(p.status)}`}>
+                    {PROJECT_STATUSES.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
+                  </select>
+                </div>
+              ))
+            )}
+          </div>
+
+          <div className="hidden md:block rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead>
               <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50 text-[11px] uppercase text-slate-500">
@@ -274,7 +311,8 @@ export function ProjectsPage() {
               )}
             </tbody>
           </table>
-        </div>
+          </div>
+        </>
       )}
 
       {view === 'calendar' && (
@@ -292,66 +330,66 @@ export function ProjectsPage() {
         </div>
       )}
 
-      {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
-          <div className="w-full max-w-lg max-h-[90vh] flex flex-col bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
-            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-slate-800">
-              <h3 className="font-semibold text-base">{editing ? `Edit Project (${editing.code})` : 'Create New Project'}</h3>
-              <button onClick={() => setModalOpen(false)} className="cursor-pointer"><X className="w-4 h-4" /></button>
-            </div>
-            <form onSubmit={handleSave} className="flex-1 overflow-y-auto p-6 space-y-3 text-xs">
-              {!editing && (
-                <div>
-                  <label className="block font-medium mb-1">{getFieldLabel('projects', 'client_id', 'Client')} *</label>
-                  <select required value={form.client_id} onChange={(e) => setForm({ ...form, client_id: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
-                    <option value="">-- Select Client --</option>
-                    {clients.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.code})</option>)}
-                  </select>
-                </div>
-              )}
-              <div>
-                <label className="block font-medium mb-1">{getFieldLabel('projects', 'name', 'Project Name')} *</label>
-                <input required value={form.name || ''} onChange={(e) => setForm({ ...form, name: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800" />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-medium mb-1">{getFieldLabel('projects', 'budget', 'Budget (₹)')}</label>
-                  <input type="number" value={form.budget ?? 0} onChange={(e) => setForm({ ...form, budget: Number(e.target.value) })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800" />
-                </div>
-                <div>
-                  <label className="block font-medium mb-1">{getFieldLabel('projects', 'progress', 'Progress (%)')}</label>
-                  <input type="number" min={0} max={100} value={form.progress ?? 0} onChange={(e) => setForm({ ...form, progress: Number(e.target.value) })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800" />
-                </div>
-                <div>
-                  <label className="block font-medium mb-1">{getFieldLabel('projects', 'deadline', 'Deadline')}</label>
-                  <input type="date" value={form.deadline || ''} onChange={(e) => setForm({ ...form, deadline: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800" />
-                </div>
-                <div>
-                  <label className="block font-medium mb-1">{getFieldLabel('projects', 'status', 'Status')}</label>
-                  <select value={form.status || 'Not Started'} onChange={(e) => setForm({ ...form, status: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
-                    {PROJECT_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
-                  </select>
-                </div>
-              </div>
-              <div>
-                <label className="block font-medium mb-1">{getFieldLabel('projects', 'deliverables', 'Deliverables')}</label>
-                <textarea rows={2} value={form.deliverables || ''} onChange={(e) => setForm({ ...form, deliverables: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800" />
-              </div>
-              <MetadataCustomFields
-                fields={customFields}
-                values={customValues}
-                onChange={(k, v) => setCustomValues((prev) => ({ ...prev, [k]: v }))}
-              />
-              <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setModalOpen(false)} className="px-4 py-2 text-slate-500 cursor-pointer">Cancel</button>
-                <button type="submit" className="px-4 py-2 rounded-lg bg-indigo-600 text-white font-semibold cursor-pointer">
-                  {editing ? 'Save Changes' : 'Create Project'}
-                </button>
-              </div>
-            </form>
+      <BottomSheet
+        open={modalOpen}
+        fullScreenMobile
+        onClose={() => setModalOpen(false)}
+        title={editing ? `Edit Project (${editing.code})` : 'Create New Project'}
+        footer={
+          <div className="flex gap-2">
+            <button type="button" onClick={() => setModalOpen(false)} className="touch-target flex-1 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-sm text-slate-600 cursor-pointer">Cancel</button>
+            <button type="submit" form="project-modal-form" className="touch-target flex-1 py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-semibold cursor-pointer">
+              {editing ? 'Save Changes' : 'Create Project'}
+            </button>
           </div>
-        </div>
-      )}
+        }
+      >
+        <form id="project-modal-form" onSubmit={handleSave} className="space-y-4 text-sm sm:text-xs">
+          {!editing && (
+            <div>
+              <label className="block font-medium mb-1">{getFieldLabel('projects', 'client_id', 'Client')} *</label>
+              <select required value={form.client_id} onChange={(e) => setForm({ ...form, client_id: e.target.value })} className="w-full px-3 py-2.5 sm:py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
+                <option value="">-- Select Client --</option>
+                {clients.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.code})</option>)}
+              </select>
+            </div>
+          )}
+          <div>
+            <label className="block font-medium mb-1">{getFieldLabel('projects', 'name', 'Project Name')} *</label>
+            <input required value={form.name || ''} onChange={(e) => setForm({ ...form, name: e.target.value })} className="w-full px-3 py-2.5 sm:py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800" />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block font-medium mb-1">{getFieldLabel('projects', 'budget', 'Budget (₹)')}</label>
+              <input type="number" inputMode="numeric" value={form.budget ?? 0} onChange={(e) => setForm({ ...form, budget: Number(e.target.value) })} className="w-full px-3 py-2.5 sm:py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800" />
+            </div>
+            <div>
+              <label className="block font-medium mb-1">{getFieldLabel('projects', 'progress', 'Progress (%)')}</label>
+              <input type="number" inputMode="numeric" min={0} max={100} value={form.progress ?? 0} onChange={(e) => setForm({ ...form, progress: Number(e.target.value) })} className="w-full px-3 py-2.5 sm:py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800" />
+            </div>
+            <div>
+              <label className="block font-medium mb-1">{getFieldLabel('projects', 'deadline', 'Deadline')}</label>
+              <input type="date" value={form.deadline || ''} onChange={(e) => setForm({ ...form, deadline: e.target.value })} className="w-full px-3 py-2.5 sm:py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800" />
+            </div>
+            <div>
+              <label className="block font-medium mb-1">{getFieldLabel('projects', 'status', 'Status')}</label>
+              <select value={form.status || 'Not Started'} onChange={(e) => setForm({ ...form, status: e.target.value })} className="w-full px-3 py-2.5 sm:py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
+                {PROJECT_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+              </select>
+            </div>
+          </div>
+          <div>
+            <label className="block font-medium mb-1">{getFieldLabel('projects', 'deliverables', 'Deliverables')}</label>
+            <textarea rows={2} value={form.deliverables || ''} onChange={(e) => setForm({ ...form, deliverables: e.target.value })} className="w-full px-3 py-2.5 sm:py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800" />
+          </div>
+          <MetadataCustomFields
+            fields={customFields}
+            values={customValues}
+            onChange={(k, v) => setCustomValues((prev) => ({ ...prev, [k]: v }))}
+          />
+        </form>
+      </BottomSheet>
     </div>
+    </PullToRefresh>
   );
 }

@@ -66,12 +66,31 @@ export async function verifyToken(token: string): Promise<{ uid: number; aid: nu
   }
 }
 
+export function parseCookies(cookieHeader?: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!cookieHeader) return out;
+  for (const part of cookieHeader.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    const k = part.slice(0, idx).trim();
+    const v = part.slice(idx + 1).trim();
+    try {
+      out[k] = decodeURIComponent(v);
+    } catch {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
 export async function requireAuth(req: AuthRequest, res: Response, next: NextFunction) {
   try {
     const authHeader = req.headers.authorization;
+    const cookies = parseCookies(req.headers.cookie);
     const token =
       (authHeader && authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null) ||
-      (typeof req.query.token === 'string' ? req.query.token : null);
+      cookies.ck_session ||
+      null;
 
     if (!token) {
       res.status(401).json({ error: 'Authentication required' });

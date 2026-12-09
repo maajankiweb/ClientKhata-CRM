@@ -40,7 +40,9 @@ function toIsoDate(d: Date): string {
 }
 
 export function CalendarPage({ onNavigate }: CalendarPageProps) {
-  const [view, setView] = useState<'month' | 'week' | 'day'>('month');
+  const [view, setView] = useState<'agenda' | 'month' | 'week' | 'day'>(() =>
+    typeof window !== 'undefined' && window.innerWidth < 768 ? 'agenda' : 'month'
+  );
   const [cursor, setCursor] = useState<Date>(() => new Date());
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [loading, setLoading] = useState(true);
@@ -58,11 +60,11 @@ export function CalendarPage({ onNavigate }: CalendarPageProps) {
       const iso = toIsoDate(d);
       return { start: iso, end: iso };
     }
-    if (view === 'week') {
+    if (view === 'week' || view === 'agenda') {
       const start = new Date(d);
       start.setDate(d.getDate() - d.getDay());
       const end = new Date(start);
-      end.setDate(start.getDate() + 6);
+      end.setDate(start.getDate() + (view === 'agenda' ? 29 : 6));
       return { start: toIsoDate(start), end: toIsoDate(end) };
     }
     const first = new Date(d.getFullYear(), d.getMonth(), 1);
@@ -159,8 +161,8 @@ export function CalendarPage({ onNavigate }: CalendarPageProps) {
             </button>
           </div>
 
-          <div className="flex rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-0.5 text-xs">
-            {(['month', 'week', 'day'] as const).map((m) => (
+          <div className="flex rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-0.5 text-xs overflow-x-auto">
+            {(['agenda', 'month', 'week', 'day'] as const).map((m) => (
               <button
                 key={m}
                 onClick={() => setView(m)}
@@ -203,6 +205,41 @@ export function CalendarPage({ onNavigate }: CalendarPageProps) {
 
       {loading ? (
         <div className="py-16 text-center text-sm text-slate-400">Loading calendar events...</div>
+      ) : view === 'agenda' ? (
+        <div className="space-y-3">
+          {visibleEvents.length === 0 ? (
+            <div className="p-10 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-center text-sm text-slate-400">
+              No scheduled events in this period.
+            </div>
+          ) : (
+            Array.from(eventsByDate.entries())
+              .sort(([a], [b]) => a.localeCompare(b))
+              .map(([dateKey, dayEvents]) => (
+                <div key={dateKey} className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 space-y-2.5">
+                  <div className="flex items-center justify-between text-xs font-bold text-indigo-600 dark:text-indigo-400">
+                    <span>{formatDate(dateKey)}</span>
+                    <span>{dayEvents.length} item(s)</span>
+                  </div>
+                  <div className="space-y-2">
+                    {dayEvents.map((ev) => (
+                      <button
+                        key={ev.id}
+                        type="button"
+                        onClick={() => setSelectedEvent(ev)}
+                        className={`touch-target w-full text-left p-3 rounded-xl border flex items-center justify-between gap-3 cursor-pointer ${KIND_STYLE[ev.kind].pill}`}
+                      >
+                        <div className="min-w-0">
+                          <div className="font-semibold text-sm truncate">{ev.title}</div>
+                          <div className="text-xs opacity-80 truncate">{ev.subtitle}</div>
+                        </div>
+                        <span className="text-[11px] font-semibold shrink-0">{ev.time || ev.status}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))
+          )}
+        </div>
       ) : view === 'day' ? (
         <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3">
           {(eventsByDate.get(range.start) || []).length === 0 ? (

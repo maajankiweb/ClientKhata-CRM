@@ -147,14 +147,25 @@ export function LoginPage({ mode = 'login', onNavigate }: LoginPageProps) {
   return (
     <div className="min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-slate-50 via-indigo-50/40 to-slate-100 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950">
       <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-2xl shadow-xl border border-slate-200 dark:border-slate-800 p-7 sm:p-8">
-        <div className="flex items-center gap-3 mb-6">
-          <div className="h-11 w-11 rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 flex items-center justify-center text-white font-bold text-base shadow">
-            CK
+        <div className="flex items-center justify-between gap-2 mb-6">
+          <div className="flex items-center gap-3">
+            <div className="h-11 w-11 rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 flex items-center justify-center text-white font-bold text-base shadow">
+              CK
+            </div>
+            <div>
+              <h1 className="text-xl font-bold text-slate-900 dark:text-white">ClientKhata CRM</h1>
+              <p className="text-xs text-slate-500 dark:text-slate-400">Private Agency Workspace</p>
+            </div>
           </div>
-          <div>
-            <h1 className="text-xl font-bold text-slate-900 dark:text-white">ClientKhata CRM</h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400">Private Agency Workspace & Client Accounting</p>
-          </div>
+          {onNavigate && (
+            <button
+              type="button"
+              onClick={() => onNavigate('/')}
+              className="touch-target px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+            >
+              Home
+            </button>
+          )}
         </div>
 
         {(view === 'login' || view === 'register') && (
@@ -300,6 +311,7 @@ export function LoginPage({ mode = 'login', onNavigate }: LoginPageProps) {
                   <Phone className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
                   <input
                     type="tel"
+                    inputMode="tel"
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     placeholder="+91 9876543210"
