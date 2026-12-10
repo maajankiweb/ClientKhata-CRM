@@ -22,7 +22,9 @@ export interface DbExecutor {
   exec(sql: string): Promise<void>;
 }
 
-export const isTurso = Boolean(process.env.TURSO_DATABASE_URL);
+const rawTursoUrl = (process.env.TURSO_DATABASE_URL || '').trim();
+export const isRemoteTurso = /^(libsql|https?):\/\//i.test(rawTursoUrl);
+export const isTurso = Boolean(rawTursoUrl);
 export const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
 
 let sqliteInstance: any = null;
@@ -63,9 +65,14 @@ async function getSqlite() {
 
 async function getLibsql() {
   if (libsqlClient) return libsqlClient;
+  if (isServerless && !isRemoteTurso) {
+    throw new Error(
+      'Invalid TURSO_DATABASE_URL for Vercel: must start with libsql:// or https:// (file: URLs are ephemeral on Vercel and lose data on redeploy).'
+    );
+  }
   const { createClient } = await import('@libsql/client');
   libsqlClient = createClient({
-    url: process.env.TURSO_DATABASE_URL!,
+    url: rawTursoUrl,
     authToken: process.env.TURSO_AUTH_TOKEN || undefined,
   });
   return libsqlClient;
@@ -258,6 +265,25 @@ export function normalizePhone(val: any): string | null {
 }
 
 export async function initDatabase() {
+  const migrationsDir = path.resolve(process.cwd(), 'migrations');
+  const latestMigration = fs.existsSync(migrationsDir)
+    ? fs.readdirSync(migrationsDir).filter((f) => f.endsWith('.sql')).sort().pop()
+    : null;
+
+  if (latestMigration) {
+    try {
+      const [applied, orgTbl] = await Promise.all([
+        db.get('SELECT 1 FROM schema_migrations WHERE id = ?', latestMigration),
+        db.get("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'organizations'"),
+      ]);
+      if (applied && orgTbl) {
+        return;
+      }
+    } catch {
+      // Fresh DB or missing schema_migrations table — run full schema + migrations below
+    }
+  }
+
   const { runMigrations } = await import('./migrations.js');
   const schemaSql = fs.readFileSync(SCHEMA_PATH, 'utf8');
   await db.exec(schemaSql);

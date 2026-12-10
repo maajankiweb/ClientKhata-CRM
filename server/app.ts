@@ -2,7 +2,7 @@ import express, { type Request, type Response, type NextFunction } from 'express
 import cors from 'cors';
 import fs from 'node:fs';
 import path from 'node:path';
-import { db, ensureInitialized, isTurso, UPLOADS_DIR } from './db.js';
+import { db, ensureInitialized, isRemoteTurso, isTurso, UPLOADS_DIR } from './db.js';
 import { requireAuth, type AuthRequest } from './auth.js';
 import authRoutes from './routes/auth.js';
 import clientRoutes from './routes/clients.js';
@@ -84,7 +84,8 @@ export function createApp() {
   app.get('/api/health', (_req, res) => {
     res.json({
       status: 'ok',
-      mode: isTurso ? 'turso' : 'local-sqlite',
+      mode: isRemoteTurso ? 'turso' : isTurso ? 'turso-file' : 'local-sqlite',
+      remoteDatabase: isRemoteTurso,
       timestamp: new Date().toISOString(),
     });
   });
